@@ -50,10 +50,12 @@ liquidity reconstruction, CLI, and tests.
 deployment block **3,620,407**. Over 100k blocks: **582 swaps, 0 liquidity
 mismatches**. Starting mid-history does not reconstruct correctly.
 
-**Not accepted:** fee accrual. The provisional per-swap, post-swap-tick share
-passed only **2 of 5** real positions at the 0.5% tolerance. Exact accrual
-requires tick-walking or `feeGrowth` deltas. See `docs/DECISIONS.md`
-(2026-12-09) and `docs/DATA_CONTRACT.md` §6, §9.
+**Not accepted:** fee accrual. Tick-walking is implemented; **3 of 5** real
+positions pass at 0.5%. Token1 fees match to ~0.002%; token0 is low (−1.9% deep
+in range, −23% for a position whose swaps cross its upper boundary). The
+`feeGrowthInside` cross-check needs historical `eth_call`, which the free
+endpoints do not serve. See `docs/DECISIONS.md` (2026-12-20) and
+`docs/DATA_CONTRACT.md` §6, §9.
 
 **No E00 run until this passes.**
 
@@ -62,14 +64,16 @@ requires tick-walking or `feeGrowth` deltas. See `docs/DECISIONS.md`
 > Work in `~/Dev/dex-lp-research`. Read `AGENTS.md`, `docs/STATUS.md`,
 > `docs/DECISIONS.md`, `docs/DATA_CONTRACT.md`, and the Phase A status.
 >
-> Task: implement **exact fee accrual** — tick-walk each `Swap` across tick
-> boundaries using the reconstructed liquidity, or use
-> `feeGrowthGlobal`/`feeGrowthInside` deltas — then re-run §9 validation on at
-> least 10 real positions per pool, identified by NFPM `tokenId`. Do not build
-> the strategy simulator or run E00 until validation passes at
-> `max(0.5%, 1e-6)`. Free data only; no push.
+> Task: resolve the remaining **token0** undercredit in tick-walk fee accrual.
+> The suspect is zeroForOne swaps that cross a position's upper boundary.
+> Cross-check against `feeGrowthInside` using a free archive source — a free
+> Alchemy/Infura key, or a subgraph `tick { feeGrowthOutside0X128 }` query at a
+> block — then re-run §9 validation on at least 10 positions per pool, identified
+> by NFPM `tokenId`. Do not build the strategy simulator or run E00 until
+> validation passes at `max(0.5%, 1e-6)`. Free data only; no push.
 >
-> If validation cannot pass, record the reason in `docs/DECISIONS.md` and stop.
+> If a free archive source cannot be found, record the blocker in
+> `docs/DECISIONS.md` and stop; do not relax the tolerance.
 
 ## Repo state
 

@@ -158,6 +158,27 @@ then re-validate on ≥10 positions per pool.
 - Publication is gated on exact fee accrual passing §9 validation and E00
   producing a decomposed result and one chart.
 
+## 2026-12-20 — Tick-walk fee accrual implemented; token0 crossing still off
+
+**Implemented:** `walk_swap_fees` splits each swap at initialized ticks and at
+the position's own boundaries, allocates the swap fee by net input per segment,
+and credits `L_pos / (L_market + L_pos)` for a simulated position (or
+`L_pos / L_market` for a real one). `accrue_position_exact` replays events and
+uses it; `validate_positions` now uses exact accrual. 12 tests pass, including
+in-range, boundary-crossing, fully-out, and principal-subtraction cases.
+
+**Live validation** (100k blocks from deployment, 0.05% pool): **3 of 5** real
+positions within 0.5%. Token1 fees match to ~0.002%. Token0 fees are low: −1.9%
+for a position deep in range, −23% for a position whose swaps cross its upper
+boundary. The error is isolated to zeroForOne swaps entering the range from
+above; the segment split at the boundary is the remaining suspect.
+
+**Blocker:** the definitive `feeGrowthInside` cross-check needs historical
+`eth_call`. The free endpoints do not serve it — Tenderly, drpc, mainnet.base.org
+and publicnode all time out or refuse archive calls. Options: a free archive key
+(Alchemy/Infura) or a subgraph query for `tick { feeGrowthOutside0X128 }` at a
+block. Until then, Phase A is **not accepted**.
+
 ## Open decisions
 
 - **Exact fee accrual method:** tick-walking vs `feeGrowth` deltas. Tick-walking

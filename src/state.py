@@ -3,11 +3,18 @@
 Implements docs/DATA_CONTRACT.md §6 and §9. The Fenwick tree over compressed
 ticks turns `Mint`/`Burn` deltas into active liquidity at any tick, so the
 reconstruction can be checked against each `Swap.liquidity`.
+
+Fee accrual walks each swap across tick boundaries (see `walk_swap_fees`), which
+is required because a swap can earn fees while crossing a position's range and
+end outside it. The older per-swap, post-swap-tick share is retained only as
+`accrue_between` for regression tests; it is not used for results.
 """
 
 from __future__ import annotations
 
+import math
 from bisect import bisect_left, bisect_right
+from dataclasses import dataclass, field
 from typing import Iterable
 
 from .pools import PoolMeta
@@ -40,6 +47,52 @@ class Fenwick:
         return total
 
 
+@dataclass
+class TickState:
+    """Mutable tick liquidity reconstruction."""
+
+    coords: list[int]
+    tree: Fenwick
+    deltas: dict[int, int] = field(default_factory=dict)
+
+    @classmethod
+    def build(cls, events: Iterable[dict]) -> "TickState":
+        coords: list[int] = []
+        for row in events:
+            if row["event_type"] in ("Mint", "Burn"):
+                coords.extend(
+                    [int(row["tick_lower"]), int(row["tick_upper"])]
+                )
+        tree = Fenwick(coords)
+        return cls(tree.coords, tree)
+
+    def apply(self, row: dict) -> None:
+        event_type = row["event_type"]
+        if event_type not in ("Mint", "Burn"):
+            return
+        amount = int(row["amount"])
+        lower = int(row["tick_lower"])
+        upper = int(row["tick_upper"])
+        if event_type == "Mint":
+            self._add(lower, amount)
+            self._add(upper, -amount)
+        else:
+            self._add(lower, -amount)
+            self._add(upper, amount)
+
+    def _add(self, tick: int, delta: int) -> None:
+        self.tree.add(tick, delta)
+        self.deltas[tick] = self.deltas.get(tick, 0) + delta
+
+    def active(self, tick: int) -> int:
+        return self.tree.prefix(tick)
+
+
+def tick_to_sqrt(tick: int) -> float:
+    """Sqrt price at a tick, **not** scaled by 2^96."""
+    return math.sqrt(1.0001**tick)
+
+
 def _key(row: dict) -> tuple[int, int]:
     return int(row["block_number"]), int(row["log_index"])
 
@@ -47,33 +100,29 @@ def _key(row: dict) -> tuple[int, int]:
 def reconstruct_liquidity(events: list[dict]) -> tuple[list[dict], list[dict]]:
     """Replay Mint/Burn and compare active liquidity with each Swap.
 
-    Returns (swaps_with_reconstructed_liquidity, mismatches). A non-empty
-    mismatch list is a stop condition per the data contract; for a window that
-    does not start at pool creation, mismatches are expected and the caller
-    must record that caveat.
+    Each swap is enriched with `sqrt_price_before` and `tick_before`, taken from
+    the preceding `Initialize`/`Swap`, so fee accrual can walk the price path.
     """
-    coords: list[int] = []
-    for row in events:
-        if row["event_type"] in ("Mint", "Burn"):
-            coords.extend([int(row["tick_lower"]), int(row["tick_upper"])])
-
-    tree = Fenwick(coords)
+    state = TickState.build(events)
     swaps: list[dict] = []
     mismatches: list[dict] = []
+    prev_sqrt: float | None = None
+    prev_tick: int | None = None
 
     for row in events:
         event_type = row["event_type"]
-        if event_type == "Mint":
-            tree.add(int(row["tick_lower"]), int(row["amount"]))
-            tree.add(int(row["tick_upper"]), -int(row["amount"]))
-        elif event_type == "Burn":
-            tree.add(int(row["tick_lower"]), -int(row["amount"]))
-            tree.add(int(row["tick_upper"]), int(row["amount"]))
+        if event_type == "Initialize":
+            prev_sqrt = float(row["sqrt_price_x96"]) / (2**96)
+            prev_tick = int(row["tick"])
+        elif event_type in ("Mint", "Burn"):
+            state.apply(row)
         elif event_type == "Swap":
             tick = int(row["tick"])
-            expected = tree.prefix(tick)
+            expected = state.active(tick)
             enriched = dict(row)
             enriched["reconstructed_liquidity"] = expected
+            enriched["sqrt_price_before"] = prev_sqrt
+            enriched["tick_before"] = prev_tick
             swaps.append(enriched)
             if expected != int(row["liquidity"]):
                 mismatches.append(
@@ -85,7 +134,174 @@ def reconstruct_liquidity(events: list[dict]) -> tuple[list[dict], list[dict]]:
                         "reconstructed": expected,
                     }
                 )
+            prev_sqrt = float(row["sqrt_price_x96"]) / (2**96)
+            prev_tick = tick
     return swaps, mismatches
+
+
+def walk_swap_fees(
+    pre_sqrt: float | None,
+    post_sqrt: float,
+    tick_before: int | None,
+    state: TickState,
+    lower: int,
+    upper: int,
+    liquidity: int,
+    gross_in: int,
+    zero_for_one: bool,
+    decimal_in: int,
+    include_position: bool = False,
+) -> float:
+    """Fee (human units of the input token) earned by one position in one swap.
+
+    The swap is split at initialized ticks and at the position's own boundaries.
+    For each segment the historical market liquidity sets the price path; the
+    position's share is `L_pos / (L_market + L_pos)` when `include_position` is
+    true (simulated position), or `L_pos / L_market` for a real position whose
+    liquidity is already in the tree.
+    """
+    if (
+        liquidity <= 0
+        or gross_in <= 0
+        or pre_sqrt is None
+        or tick_before is None
+    ):
+        return 0.0
+    if zero_for_one and post_sqrt >= pre_sqrt:
+        return 0.0
+    if not zero_for_one and post_sqrt <= pre_sqrt:
+        return 0.0
+
+    boundaries = sorted(set(state.coords) | {lower, upper})
+    sqrt_p = float(pre_sqrt)
+    sqrt_t = float(post_sqrt)
+    tick = int(tick_before)
+    segments: list[tuple[int, int, float]] = []
+
+    for _ in range(len(boundaries) + 4):
+        if zero_for_one:
+            index = bisect_right(boundaries, tick) - 1
+            next_tick = boundaries[index] if index >= 0 else None
+            if next_tick == tick:
+                tick -= 1
+                continue
+            if next_tick is None:
+                sqrt_next, cross = sqrt_t, False
+            else:
+                sqrt_boundary = tick_to_sqrt(next_tick)
+                if sqrt_boundary <= sqrt_t:
+                    sqrt_next, cross = sqrt_t, False
+                else:
+                    sqrt_next, cross = sqrt_boundary, True
+            market_l = state.active(tick)
+            if market_l <= 0:
+                break
+            net_in = market_l * (sqrt_p - sqrt_next) / (sqrt_p * sqrt_next)
+            segments.append((tick, market_l, net_in))
+            sqrt_p = sqrt_next
+            if not cross:
+                break
+            tick = next_tick - 1
+        else:
+            index = bisect_right(boundaries, tick)
+            next_tick = boundaries[index] if index < len(boundaries) else None
+            if next_tick is None:
+                sqrt_next, cross = sqrt_t, False
+            else:
+                sqrt_boundary = tick_to_sqrt(next_tick)
+                if sqrt_boundary >= sqrt_t:
+                    sqrt_next, cross = sqrt_t, False
+                else:
+                    sqrt_next, cross = sqrt_boundary, True
+            market_l = state.active(tick)
+            if market_l <= 0:
+                break
+            net_in = market_l * (sqrt_next - sqrt_p)
+            segments.append((tick, market_l, net_in))
+            sqrt_p = sqrt_next
+            if not cross:
+                break
+            tick = next_tick
+
+    total_net = sum(segment[2] for segment in segments)
+    if total_net <= 0:
+        return 0.0
+    fee_total = float(gross_in) - total_net
+    if fee_total <= 0:
+        return 0.0
+    if fee_total > gross_in:
+        fee_total = float(gross_in)
+
+    fee = 0.0
+    for seg_tick, market_l, net_in in segments:
+        in_range = lower <= seg_tick < upper
+        if not in_range:
+            continue
+        active = market_l + (liquidity if include_position else 0)
+        if active <= 0:
+            continue
+        share = min(1.0, liquidity / active)
+        fee += fee_total * (net_in / total_net) * share
+    return fee / (10**decimal_in)
+
+
+def accrue_position_exact(
+    events: list[dict],
+    lower: int,
+    upper: int,
+    liquidity: int,
+    after: tuple[int, int],
+    upto: tuple[int, int],
+    meta: PoolMeta,
+    include_position: bool = False,
+) -> tuple[float, float]:
+    """Fees (human units) earned between two event keys, tick-walked."""
+    fee0 = 0.0
+    fee1 = 0.0
+    if liquidity <= 0:
+        return fee0, fee1
+
+    state = TickState.build(events)
+    prev_sqrt: float | None = None
+    prev_tick: int | None = None
+
+    for row in events:
+        key = _key(row)
+        if key > upto:
+            break
+        event_type = row["event_type"]
+        if event_type == "Initialize":
+            prev_sqrt = float(row["sqrt_price_x96"]) / (2**96)
+            prev_tick = int(row["tick"])
+        elif event_type in ("Mint", "Burn"):
+            state.apply(row)
+        elif event_type == "Swap":
+            if key <= after or prev_sqrt is None or prev_tick is None:
+                prev_sqrt = float(row["sqrt_price_x96"]) / (2**96)
+                prev_tick = int(row["tick"])
+                continue
+            zero_for_one = int(row["amount0"]) > 0
+            gross_in = int(row["amount0"]) if zero_for_one else int(row["amount1"])
+            fee = walk_swap_fees(
+                prev_sqrt,
+                float(row["sqrt_price_x96"]) / (2**96),
+                prev_tick,
+                state,
+                lower,
+                upper,
+                liquidity,
+                gross_in,
+                zero_for_one,
+                meta.decimals0 if zero_for_one else meta.decimals1,
+                include_position=include_position,
+            )
+            if zero_for_one:
+                fee0 += fee
+            else:
+                fee1 += fee
+            prev_sqrt = float(row["sqrt_price_x96"]) / (2**96)
+            prev_tick = int(row["tick"])
+    return fee0, fee1
 
 
 def accrue_between(
@@ -96,7 +312,11 @@ def accrue_between(
     after: tuple[int, int],
     upto: tuple[int, int],
 ) -> tuple[float, float]:
-    """Fees (human units) earned by a position between two event keys."""
+    """Provisional per-swap, post-swap-tick share. Regression test only.
+
+    This is the method that failed real-position validation (2/5). Do not use
+    it for a result; see `accrue_position_exact`.
+    """
     fee0 = 0.0
     fee1 = 0.0
     if liquidity <= 0:
@@ -131,10 +351,11 @@ def validate_positions(
 ) -> list[dict]:
     """Replay real LP positions and compare accrued fees with `Collect`.
 
-    Only positions whose lifecycle starts with a `Mint` inside the ingested
-    window are eligible; anything minted earlier is skipped because its
-    liquidity history is incomplete.
+    `swaps` is accepted for API compatibility but unused; accrual is tick-walked
+    from `events`. Only positions whose lifecycle starts with a `Mint` inside the
+    ingested window are eligible.
     """
+    del swaps  # exact accrual replays the events instead
     groups: dict[tuple[str, int, int], list[dict]] = {}
     for row in events:
         if row["event_type"] not in ("Mint", "Burn", "Collect"):
@@ -163,22 +384,20 @@ def validate_positions(
             event_type = row["event_type"]
             here = _key(row)
             if event_type in ("Mint", "Burn"):
-                fee0, fee1 = accrue_between(
-                    swaps, lower, upper, liquidity, cursor, here
+                fee0, fee1 = accrue_position_exact(
+                    events, lower, upper, liquidity, cursor, here, meta
                 )
                 accrued0 += fee0
                 accrued1 += fee1
                 amount = int(row["amount"])
                 liquidity += amount if event_type == "Mint" else -amount
                 if event_type == "Burn":
-                    # Burned principal is credited to tokensOwed and is paid out
-                    # by the following Collect; it is not a fee.
                     principal0 += int(row["amount0"]) / (10**meta.decimals0)
                     principal1 += int(row["amount1"]) / (10**meta.decimals1)
                 cursor = here
             elif event_type == "Collect":
-                fee0, fee1 = accrue_between(
-                    swaps, lower, upper, liquidity, cursor, here
+                fee0, fee1 = accrue_position_exact(
+                    events, lower, upper, liquidity, cursor, here, meta
                 )
                 accrued0 += fee0
                 accrued1 += fee1

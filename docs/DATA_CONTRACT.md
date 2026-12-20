@@ -268,10 +268,12 @@ Before any strategy result is reported:
   **stop** and fix the accounting. Do not report strategy results with a failing
   validation.
 
-**Known result (2026-12-09):** the provisional per-swap, post-swap-tick share
-passed only 2 of 5 positions at this tolerance. Exact accrual requires
-tick-walking or `feeGrowth` deltas (see §6 item 4). Phase A is not accepted until
-this passes.
+**Known result (2026-12-20):** tick-walking is implemented. On the 100k-block
+from-deployment snapshot, **3 of 5** positions pass at this tolerance; token1
+fees match to ~0.002%, while token0 remains low for zeroForOne swaps that cross
+the position's upper boundary. The `feeGrowthInside` cross-check needs historical
+`eth_call`, which the current free endpoints do not serve. Phase A is not
+accepted until this passes.
 
 This is the invariant-5 check: if the simulator cannot reproduce what real LPs
 actually collected, its number for a hypothetical position is not evidence.

@@ -1,14 +1,23 @@
 import math
 
-from src.events import decode_log, decode_swap, topic0
-from src.pools import price_from_sqrt
+from src.events import (
+    EventSpec,
+    decode_collect,
+    decode_log,
+    decode_mint,
+    decode_swap,
+    topic0,
+)
+from src.pools import PoolMeta, price_from_sqrt
 from src.state import (
     Fenwick,
+    TickState,
     accrue_between,
     reconstruct_liquidity,
+    tick_to_sqrt,
     validate_positions,
+    walk_swap_fees,
 )
-from src.pools import PoolMeta
 
 
 def _word(value: int) -> str:
@@ -70,8 +79,6 @@ def test_decode_mint_indices():
         + _word(1)
         + _word(2),
     }
-    from src.events import EventSpec, decode_mint
-
     spec = EventSpec("Mint", sig, "pool", decode_mint)
     row = decode_log(
         {
@@ -91,8 +98,6 @@ def test_decode_mint_indices():
 
 
 def test_decode_collect_non_indexed_recipient():
-    from src.events import decode_collect
-
     sig = "Collect(address,address,int24,int24,uint128,uint128)"
     owner = "0x" + "55" * 20
     recipient = "0x" + "66" * 20
@@ -103,11 +108,7 @@ def test_decode_collect_non_indexed_recipient():
             _signed(-10),
             _signed(10),
         ],
-        "data": "0x"
-        + "00" * 12
-        + recipient[2:]
-        + _word(100)
-        + _word(200),
+        "data": "0x" + "00" * 12 + recipient[2:] + _word(100) + _word(200),
     }
     row = decode_collect(log)
     assert row["owner"] == owner
@@ -149,6 +150,7 @@ def test_reconstruct_matches_swap_liquidity():
             "event_type": "Swap",
             "tick": 0,
             "liquidity": 5,
+            "sqrt_price_x96": int(tick_to_sqrt(0) * (2**96)),
             "block_number": 1,
             "log_index": 1,
             "fee0": 0.0,
@@ -158,6 +160,7 @@ def test_reconstruct_matches_swap_liquidity():
             "event_type": "Swap",
             "tick": 11,
             "liquidity": 0,
+            "sqrt_price_x96": int(tick_to_sqrt(11) * (2**96)),
             "block_number": 2,
             "log_index": 0,
             "fee0": 0.0,
@@ -193,93 +196,164 @@ def test_accrue_share_of_active_liquidity():
     assert fee1 == 1.0
 
 
-def test_validate_positions_burn_principal_is_not_fee():
-    meta = PoolMeta(
+# --- exact tick-walk -------------------------------------------------------
+
+FEE = 0.0005
+L = 10**39
+
+
+def _state_with_position(lower=-10, upper=10, liquidity=L) -> TickState:
+    our = {
+        "event_type": "Mint",
+        "tick_lower": lower,
+        "tick_upper": upper,
+        "amount": liquidity,
+    }
+    # A market position below the range so a swap can continue past our lower
+    # boundary without hitting zero liquidity.
+    market = {
+        "event_type": "Mint",
+        "tick_lower": -30000,
+        "tick_upper": lower,
+        "amount": liquidity,
+    }
+    state = TickState.build([our, market])
+    state.apply(our)
+    state.apply(market)
+    return state
+
+
+def _net_zero_for_one(liquidity: int, pre: float, post: float) -> float:
+    return liquidity * (pre - post) / (pre * post)
+
+
+def test_walk_swap_in_range():
+    state = _state_with_position()
+    pre, post = tick_to_sqrt(0), tick_to_sqrt(-1)
+    net = _net_zero_for_one(L, pre, post)
+    gross = int(net / (1 - FEE))
+    fee = walk_swap_fees(
+        pre, post, 0, state, -10, 10, L, gross, True, 0
+    )
+    expected = gross - net
+    assert fee > 0
+    assert abs(fee - expected) / expected < 1e-9
+
+
+def test_walk_swap_crosses_lower_boundary():
+    state = _state_with_position()
+    pre, post = tick_to_sqrt(0), tick_to_sqrt(-20)
+    net = _net_zero_for_one(L, pre, post)
+    gross = int(net / (1 - FEE))
+    fee = walk_swap_fees(
+        pre, post, 0, state, -10, 10, L, gross, True, 0
+    )
+    # Post tick is -20, outside [-10, 10), so the old post-tick method gives 0.
+    # The crossing method must credit the in-range portion.
+    assert fee > 0
+    full_fee = gross - net
+    assert fee < full_fee
+
+
+def test_walk_swap_fully_out_of_range():
+    state = _state_with_position()
+    pre, post = tick_to_sqrt(-20), tick_to_sqrt(-30)
+    net = _net_zero_for_one(L, pre, post)
+    gross = int(net / (1 - FEE))
+    fee = walk_swap_fees(
+        pre, post, -20, state, -10, 10, L, gross, True, 0
+    )
+    assert fee == 0.0
+
+
+def _exact_lifecycle(burn: bool = False):
+    pre, post = tick_to_sqrt(0), tick_to_sqrt(-1)
+    net = _net_zero_for_one(L, pre, post)
+    gross = int(net / (1 - FEE))
+    fee_raw = gross - net
+    events = [
+        {
+            "event_type": "Initialize",
+            "sqrt_price_x96": int(pre * (2**96)),
+            "tick": 0,
+            "block_number": 1,
+            "log_index": 0,
+        },
+        {
+            "event_type": "Mint",
+            "owner": "0xowner",
+            "tick_lower": -10,
+            "tick_upper": 10,
+            "amount": L,
+            "amount0": 0,
+            "amount1": 0,
+            "block_number": 2,
+            "log_index": 0,
+        },
+        {
+            "event_type": "Swap",
+            "amount0": gross,
+            "amount1": -1,
+            "sqrt_price_x96": int(post * (2**96)),
+            "tick": -1,
+            "liquidity": L,
+            "block_number": 3,
+            "log_index": 0,
+        },
+    ]
+    if burn:
+        events.append(
+            {
+                "event_type": "Burn",
+                "owner": "0xowner",
+                "tick_lower": -10,
+                "tick_upper": 10,
+                "amount": L,
+                "amount0": 0,
+                "amount1": 100,
+                "block_number": 4,
+                "log_index": 0,
+            }
+        )
+    events.append(
+        {
+            "event_type": "Collect",
+            "owner": "0xowner",
+            "tick_lower": -10,
+            "tick_upper": 10,
+            "amount0": int(round(fee_raw)),
+            "amount1": 100 if burn else 0,
+            "block_number": 5,
+            "log_index": 0,
+        }
+    )
+    return events
+
+
+def _meta() -> PoolMeta:
+    return PoolMeta(
         chain="base",
         address="0xpool",
         token0="0xweth",
         token1="0xusdc",
         fee=500,
         tick_spacing=10,
-        decimals0=18,
-        decimals1=6,
+        decimals0=0,
+        decimals1=0,
     )
-    events = [
-        _mint("0xowner", -120, 120, 5, 1, 0),
-        {
-            "event_type": "Burn",
-            "owner": "0xowner",
-            "tick_lower": -120,
-            "tick_upper": 120,
-            "amount": 5,
-            "amount0": 0,
-            "amount1": 100 * 10**6,
-            "block_number": 3,
-            "log_index": 0,
-        },
-        {
-            "event_type": "Collect",
-            "owner": "0xowner",
-            "tick_lower": -120,
-            "tick_upper": 120,
-            "amount0": int(0.01 * 10**18),
-            "amount1": 100 * 10**6 + int(0.02 * 10**6),
-            "block_number": 4,
-            "log_index": 0,
-        },
-    ]
-    swaps = [
-        {
-            "tick": 0,
-            "liquidity": 5,
-            "fee0": 0.01,
-            "fee1": 0.02,
-            "block_number": 2,
-            "log_index": 0,
-        }
-    ]
-    results = validate_positions(events, swaps, meta, max_positions=10)
+
+
+def test_validate_positions_exact_single_segment():
+    results = validate_positions(_exact_lifecycle(), [], _meta())
+    assert len(results) == 1
+    assert results[0]["ok"] is True
+    assert results[0]["claims"][0]["computed0"] > 0
+
+
+def test_validate_positions_burn_principal_is_not_fee():
+    results = validate_positions(_exact_lifecycle(burn=True), [], _meta())
     assert len(results) == 1
     claim = results[0]["claims"][0]
-    assert abs(claim["claimed0"] - 0.01) < 1e-9
-    assert abs(claim["claimed1"] - 0.02) < 1e-9
-    assert results[0]["ok"] is True
-
-
-def test_validate_positions_simple_lifecycle():
-    meta = PoolMeta(
-        chain="base",
-        address="0xpool",
-        token0="0xweth",
-        token1="0xusdc",
-        fee=500,
-        tick_spacing=10,
-        decimals0=18,
-        decimals1=6,
-    )
-    events = [
-        _mint("0xowner", -120, 120, 5, 1, 0),
-        {
-            "event_type": "Collect",
-            "owner": "0xowner",
-            "tick_lower": -120,
-            "tick_upper": 120,
-            "amount0": int(0.01 * 10**18),
-            "amount1": int(0.02 * 10**6),
-            "block_number": 3,
-            "log_index": 0,
-        },
-    ]
-    swaps = [
-        {
-            "tick": 0,
-            "liquidity": 5,
-            "fee0": 0.01,
-            "fee1": 0.02,
-            "block_number": 2,
-            "log_index": 0,
-        }
-    ]
-    results = validate_positions(events, swaps, meta, max_positions=10)
-    assert len(results) == 1
+    assert claim["claimed0"] > 0
+    assert claim["claimed1"] == 0
     assert results[0]["ok"] is True
