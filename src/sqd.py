@@ -44,6 +44,7 @@ def ingest_sqd(
     out_root: str | Path = "data",
     event_names: tuple[str, ...] = DEFAULT_EVENTS,
     batch_rows: int = 50_000,
+    chunk_blocks: int = 100_000,
     max_retries: int = 6,
 ) -> dict:
     specs = [spec for spec in POOL_EVENT_SPECS if spec.name in event_names]
@@ -84,10 +85,11 @@ def ingest_sqd(
             current = last_block + 1
 
     while current <= to_block:
+        chunk_end = min(to_block, current + chunk_blocks - 1)
         body = {
             "type": "evm",
             "fromBlock": current,
-            "toBlock": to_block,
+            "toBlock": chunk_end,
             "fields": {
                 "block": {"number": True, "timestamp": True, "hash": True},
                 "log": {

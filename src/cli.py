@@ -192,6 +192,7 @@ def cmd_ingest_sqd(args) -> None:
         out_root=args.out,
         event_names=events,
         batch_rows=args.batch_rows,
+        chunk_blocks=args.chunk_blocks,
     )
     print(json.dumps(meta, indent=2))
 
@@ -298,6 +299,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--events", default=",".join(DEFAULT_EVENTS)
     )
     ingest_sqd_p.add_argument("--batch-rows", type=int, default=50_000)
+    ingest_sqd_p.add_argument("--chunk-blocks", type=int, default=100_000)
     ingest_sqd_p.set_defaults(func=cmd_ingest_sqd)
 
     validate_tokens_p = sub.add_parser("validate-tokens", parents=[common])
