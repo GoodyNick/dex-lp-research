@@ -270,10 +270,11 @@ Before any strategy result is reported:
 
 **Known result (2026-12-20):** tick-walking is implemented. On the 100k-block
 from-deployment snapshot, **3 of 5** positions pass at this tolerance; token1
-fees match to ~0.002%, while token0 remains low for zeroForOne swaps that cross
-the position's upper boundary. The `feeGrowthInside` cross-check needs historical
-`eth_call`, which the current free endpoints do not serve. Phase A is not
-accepted until this passes.
+fees match to ~0.002%, while token0 remains low. Free historical `eth_call` is
+available (thirdweb/drpc/blastapi), so this is not a data-access block. The
+likely cause is that this validator groups by `(owner, ticks)` and merges
+multiple NFT `tokenId`s; validate per `tokenId` before judging the tick-walk.
+Phase A is not accepted until this passes.
 
 This is the invariant-5 check: if the simulator cannot reproduce what real LPs
 actually collected, its number for a hypothetical position is not evidence.

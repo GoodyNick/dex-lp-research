@@ -173,11 +173,20 @@ for a position deep in range, −23% for a position whose swaps cross its upper
 boundary. The error is isolated to zeroForOne swaps entering the range from
 above; the segment split at the boundary is the remaining suspect.
 
-**Blocker:** the definitive `feeGrowthInside` cross-check needs historical
-`eth_call`. The free endpoints do not serve it — Tenderly, drpc, mainnet.base.org
-and publicnode all time out or refuse archive calls. Options: a free archive key
-(Alchemy/Infura) or a subgraph query for `tick { feeGrowthOutside0X128 }` at a
-block. Until then, Phase A is **not accepted**.
+**Correction (2026-12-20):** free historical `eth_call` **is** available on
+`thirdweb`, `drpc`, and `blastapi`; no signup is needed. Tenderly,
+`mainnet.base.org` and publicnode fail for archive calls, but the other three
+served `slot0()` at block 3,708,610.
+
+A `feeGrowthInside` cross-check was attempted and is inconclusive for two
+reasons: (a) block-level `eth_call` returns end-of-block state, not the state at
+the `Mint`/`Collect` log index; (b) the validator groups by `(owner, ticks)`,
+which can merge multiple NFT `tokenId`s owned by the NFPM. The token0 gap is
+therefore more likely a **tokenId grouping** error than a tick-walk error.
+
+**Next:** validate per NFPM `tokenId` — match `IncreaseLiquidity`/`Collect` to
+the pool `Mint`/`Burn` by transaction hash and amounts, or read
+`positions(tokenId)` — then re-run §9. Phase A is still not accepted.
 
 ## Open decisions
 

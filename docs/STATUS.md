@@ -52,10 +52,11 @@ mismatches**. Starting mid-history does not reconstruct correctly.
 
 **Not accepted:** fee accrual. Tick-walking is implemented; **3 of 5** real
 positions pass at 0.5%. Token1 fees match to ~0.002%; token0 is low (−1.9% deep
-in range, −23% for a position whose swaps cross its upper boundary). The
-`feeGrowthInside` cross-check needs historical `eth_call`, which the free
-endpoints do not serve. See `docs/DECISIONS.md` (2026-12-20) and
-`docs/DATA_CONTRACT.md` §6, §9.
+in range, −23% for an upper-boundary case). Free historical `eth_call` exists
+(thirdweb/drpc/blastapi), so the remaining gap is not a data-access problem; it
+is most likely that the validator groups by `(owner, ticks)` and merges multiple
+NFT `tokenId`s. Next: per-`tokenId` validation. See `docs/DECISIONS.md`
+(2026-12-20) and `docs/DATA_CONTRACT.md` §9.
 
 **No E00 run until this passes.**
 
@@ -64,16 +65,16 @@ endpoints do not serve. See `docs/DECISIONS.md` (2026-12-20) and
 > Work in `~/Dev/dex-lp-research`. Read `AGENTS.md`, `docs/STATUS.md`,
 > `docs/DECISIONS.md`, `docs/DATA_CONTRACT.md`, and the Phase A status.
 >
-> Task: resolve the remaining **token0** undercredit in tick-walk fee accrual.
-> The suspect is zeroForOne swaps that cross a position's upper boundary.
-> Cross-check against `feeGrowthInside` using a free archive source — a free
-> Alchemy/Infura key, or a subgraph `tick { feeGrowthOutside0X128 }` query at a
-> block — then re-run §9 validation on at least 10 positions per pool, identified
-> by NFPM `tokenId`. Do not build the strategy simulator or run E00 until
-> validation passes at `max(0.5%, 1e-6)`. Free data only; no push.
+> Task: fix the validator's **position identity**. Group by NFPM `tokenId`, not
+> `(owner, ticks)`: ingest `IncreaseLiquidity`/`DecreaseLiquidity`/`Collect`,
+> match them to the pool `Mint`/`Burn` by transaction hash and amounts, or read
+> `positions(tokenId)`, then re-run §9 on at least 10 positions per pool. The
+> tick-walk is not implicated yet; do not change it until the per-token
+> validation says it is wrong. Do not build the strategy simulator or run E00
+> until validation passes at `max(0.5%, 1e-6)`.
 >
-> If a free archive source cannot be found, record the blocker in
-> `docs/DECISIONS.md` and stop; do not relax the tolerance.
+> Free data only: historical `eth_call` works on thirdweb/drpc/blastapi; no
+> signup needed. No push.
 
 ## Repo state
 
