@@ -1,8 +1,8 @@
 # Status
 
 **Last updated:** 2026-12-20
-**Phase:** Phase A core built — ingestion and exact liquidity reconstruction
-work; exact fee accrual has **not** passed validation. No strategy result yet.
+**Phase:** Phase A accepted — 200k-block snapshot, 1,520 swaps / 0 mismatches,
+12/12 tokenIds within 0.5%. E00 next.
 
 ## The task for this phase
 
@@ -50,32 +50,32 @@ liquidity reconstruction, CLI, and tests.
 deployment block **3,620,407**. Over 100k blocks: **582 swaps, 0 liquidity
 mismatches**. Starting mid-history does not reconstruct correctly.
 
-**Accepted on 5/5:** exact fee accrual now passes **5 of 5** real tokenIds at
-0.5% on the 100k-block from-deployment snapshot. The fix: `zeroForOne` at an
-initialized current tick must step to that tick's lower boundary with pre-cross
-liquidity. Phase A still requires **≥10 positions per pool**; this snapshot has
-5 eligible. Next: a larger from-deployment snapshot, then E00.
+**Accepted:** exact fee accrual passes **12 of 12** real tokenIds at 0.5% on the
+200k-block from-deployment snapshot. That snapshot has **1,520 swaps, 0
+liquidity mismatches**, 18 Mints, 13 Burns, 12 Collects. Remaining §8 item: the
+external daily-volume cross-check against DeFiLlama/GeckoTerminal has not been
+run.
 
-**No E00 run until ≥10/pool passes.**
+**Next: E00.** The current cache is Aug 2023, not the 2025-12-07 → 2026-12-07
+study window. E00 needs the window-start tick state, from archive `eth_call` or a
+free bulk source; the point-in-time rule stays.
 
 ## Next session brief (paste this)
 
 > Work in `~/Dev/dex-lp-research`. Read `AGENTS.md`, `docs/STATUS.md`,
 > `docs/DECISIONS.md`, `docs/DATA_CONTRACT.md`, and the Phase A status.
 >
-> Task: extend the from-deployment snapshot until at least **10 eligible
-> tokenIds per pool** are available, then run `validate-tokens` on ≥10 per pool.
-> Exact fee accrual already passes 5/5 on the 100k-block snapshot; the remaining
-> acceptance criterion is sample size, not correctness. Commands:
+> Task: start **E00**. First build the study snapshot for **2025-12-07 →
+> 2026-12-07**. The current 200k cache is Aug 2023. Reconstruct the window-start
+> tick state via archive `eth_call` (`slot0`, `tickBitmap`, `ticks`) at the start
+> block, then ingest the window's pool and NFPM events and replay; or use a free
+> bulk source (SQD/subgraph) for the window events. Do not relax point-in-time.
 >
-> ```bash
-> python -m src.cli ingest --pool <pool> --from-block 3620400 --to-block <larger>
-> python -m src.cli ingest-nfpm --from-block 3620400 --to-block <larger>
-> python -m src.cli validate-tokens --pool <pool> --max-positions 20
-> ```
+> Then build the position simulator: $5k and $50k, ±2σ trailing-30-day range,
+> boundary rebalance + 24h cooldown, fees uncompounded, gas and swap cost
+> measured. Run E00 and the pre-registered gate. Do not tune the gate.
 >
-> Do not run E00 until ≥10/pool passes at `max(0.5%, 1e-6)`. Free data only; no
-> push.
+> Free data only; no push.
 
 ## Repo state
 

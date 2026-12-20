@@ -206,6 +206,22 @@ matches (e.g. token 8782: 0.00044655 vs 0.00044656). Phase A acceptance still
 requires **≥10 positions per pool**; the current 100k-block snapshot has only 5
 eligible. Next: a larger from-deployment snapshot, then E00 + one chart.
 
+## 2026-12-20 — Phase A accepted
+
+200k-block from-deployment snapshot (blocks 3,620,400–3,820,400):
+
+- **1,520 swaps, 0 liquidity mismatches.**
+- 18 `Mint`, 13 `Burn`, 12 `Collect`; 12 eligible tokenIds.
+- `validate-tokens`: **12/12 within 0.5%**.
+
+Remaining §8 item: the external daily-volume cross-check against
+DeFiLlama/GeckoTerminal has not been run. Phase A is otherwise accepted.
+
+**Next: E00.** The current cache is Aug 2023, not the 2025-12-07 → 2026-12-07
+study window. E00 needs the window-start tick state, either from archive
+`eth_call` (`slot0`, `tickBitmap`, `ticks`) at 2025-12-07 plus window events, or
+from a free bulk source (SQD/subgraph). The point-in-time rule stays.
+
 ## Open decisions
 
 - **Exact fee accrual method:** tick-walking vs `feeGrowth` deltas. Tick-walking

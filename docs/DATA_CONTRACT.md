@@ -269,9 +269,9 @@ Before any strategy result is reported:
   validation.
 
 **Known result (2026-12-20):** after fixing the `zeroForOne` initialized-tick
-step (pre-cross liquidity to the lower boundary), `validate-tokens` passes
-**5 of 5** tokenIds at this tolerance. Phase A still requires ≥10 positions per
-pool; the 100k-block snapshot has 5 eligible. A larger snapshot is next.
+step, `validate-tokens` passes **12 of 12** tokenIds at this tolerance on a
+200k-block from-deployment snapshot (1,520 swaps, 0 liquidity mismatches). Phase
+A is accepted; the study snapshot and E00 are next.
 
 This is the invariant-5 check: if the simulator cannot reproduce what real LPs
 actually collected, its number for a hypothetical position is not evidence.
