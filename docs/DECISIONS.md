@@ -173,20 +173,19 @@ for a position deep in range, −23% for a position whose swaps cross its upper
 boundary. The error is isolated to zeroForOne swaps entering the range from
 above; the segment split at the boundary is the remaining suspect.
 
-**Correction (2026-12-20):** free historical `eth_call` **is** available on
-`thirdweb`, `drpc`, and `blastapi`; no signup is needed. Tenderly,
-`mainnet.base.org` and publicnode fail for archive calls, but the other three
-served `slot0()` at block 3,708,610.
+**Per-`tokenId` validation implemented (same day):** `src/nfpm.py` ingests
+NFPM `IncreaseLiquidity`/`DecreaseLiquidity`/`Collect`; `validate_tokens` groups
+by `tokenId` and matches ticks to the pool `Mint` by transaction hash and
+amounts. The two-token shared-ticks regression test passes. On the 100k-block
+snapshot the result is **still 3/5, with the same tokenIds and the same values**
+— so `(owner, ticks)` grouping was **not** the cause. The token0 gap is in the
+tick-walk itself, specifically zeroForOne swaps that cross the upper boundary.
 
-A `feeGrowthInside` cross-check was attempted and is inconclusive for two
-reasons: (a) block-level `eth_call` returns end-of-block state, not the state at
-the `Mint`/`Collect` log index; (b) the validator groups by `(owner, ticks)`,
-which can merge multiple NFT `tokenId`s owned by the NFPM. The token0 gap is
-therefore more likely a **tokenId grouping** error than a tick-walk error.
-
-**Next:** validate per NFPM `tokenId` — match `IncreaseLiquidity`/`Collect` to
-the pool `Mint`/`Burn` by transaction hash and amounts, or read
-`positions(tokenId)` — then re-run §9. Phase A is still not accepted.
+**Next diagnostic:** reconstruct `feeGrowthGlobal0X128` step-by-step from the
+swaps and compare it with the on-chain value at the end block. Free historical
+`eth_call` works on thirdweb/drpc/blastapi, so this is available. If the global
+matches, the bug is in the position share/inside accounting; if not, it is in the
+step allocation. Phase A is still not accepted.
 
 ## Open decisions
 

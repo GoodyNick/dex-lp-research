@@ -6,7 +6,8 @@ Examples:
   python -m src.cli find-block --timestamp 2024-05-06T05:00:00Z
   python -m src.cli ingest --pool 0xd0b5... --from-block 14000000 --to-block 14020000
   python -m src.cli reconstruct --pool 0xd0b5...
-  python -m src.cli validate --pool 0xd0b5...
+  python -m src.cli ingest-nfpm --from-block 3620400 --to-block 3720400
+  python -m src.cli validate-tokens --pool 0xd0b5...
   python -m src.cli smoke --pool 0xd0b5... --start 2024-05-06T05:00:00Z --blocks 20000
 """
 
@@ -21,9 +22,10 @@ from pathlib import Path
 import pandas as pd
 
 from .ingest import DEFAULT_CHUNK, ingest_pool, load_events, load_swaps
+from .nfpm import NFPM, ingest_nfpm, load_nfpm
 from .pools import get_pool_meta
 from .rpc import Rpc
-from .state import reconstruct_liquidity, validate_positions
+from .state import reconstruct_liquidity, validate_positions, validate_tokens
 
 RPCS = {
     "base": os.environ.get("BASE_RPC_URL", "https://base.gateway.tenderly.co"),
@@ -162,6 +164,46 @@ def cmd_validate(args) -> None:
         print("\nno eligible positions found")
 
 
+def cmd_ingest_nfpm(args) -> None:
+    rpc = _rpc(args.chain, args.rpc)
+    to_block = args.to_block if args.to_block is not None else rpc.block_number() - 64
+    address = args.nfpm or NFPM[args.chain]
+    meta = ingest_nfpm(
+        rpc,
+        args.chain,
+        address,
+        args.from_block,
+        to_block,
+        out_root=args.out,
+        chunk=args.chunk,
+    )
+    print(json.dumps(meta, indent=2))
+
+
+def cmd_validate_tokens(args) -> None:
+    events_path, _, _ = _paths(args.chain, args.pool, args.out)
+    pool_events = load_events(events_path)
+    nfpm_path = Path(args.out) / "norm" / args.chain / "nfpm" / "events.parquet"
+    if not nfpm_path.exists():
+        raise SystemExit(
+            f"{nfpm_path} not found; run `ingest-nfpm` for the same block range"
+        )
+    nfpm_events = load_nfpm(nfpm_path)
+    meta = _meta(args.chain, args.pool, args.out)
+    results = validate_tokens(
+        pool_events,
+        nfpm_events,
+        meta,
+        max_positions=args.max_positions,
+    )
+    print(json.dumps(results, indent=2))
+    if results:
+        passed = sum(1 for item in results if item["ok"])
+        print(f"\n{passed}/{len(results)} tokenIds within tolerance")
+    else:
+        print("\nno eligible tokenIds found")
+
+
 def cmd_smoke(args) -> None:
     rpc = _rpc(args.chain, args.rpc)
     timestamp = parse_timestamp(args.start)
@@ -226,6 +268,17 @@ def build_parser() -> argparse.ArgumentParser:
     validate.add_argument("--max-positions", type=int, default=10)
     validate.set_defaults(func=cmd_validate)
 
+    ingest_nfpm_p = sub.add_parser("ingest-nfpm", parents=[common])
+    ingest_nfpm_p.add_argument("--from-block", type=int, required=True)
+    ingest_nfpm_p.add_argument("--to-block", type=int, default=None)
+    ingest_nfpm_p.add_argument("--chunk", type=int, default=DEFAULT_CHUNK)
+    ingest_nfpm_p.add_argument("--nfpm", default=None)
+    ingest_nfpm_p.set_defaults(func=cmd_ingest_nfpm)
+
+    validate_tokens_p = sub.add_parser("validate-tokens", parents=[common])
+    validate_tokens_p.add_argument("--max-positions", type=int, default=10)
+    validate_tokens_p.set_defaults(func=cmd_validate_tokens)
+
     smoke = sub.add_parser("smoke", parents=[common])
     smoke.add_argument("--start", required=True)
     smoke.add_argument("--lookback", type=int, default=200)
@@ -239,7 +292,16 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> None:
     parser = build_parser()
     args = parser.parse_args(argv)
-    if args.command != "find-block" and not args.pool:
+    pool_required = {
+        "show-pool",
+        "find-deployment",
+        "ingest",
+        "reconstruct",
+        "validate",
+        "validate-tokens",
+        "smoke",
+    }
+    if args.command in pool_required and not args.pool:
         parser.error("--pool is required for this command")
     args.func(args)
 

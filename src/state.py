@@ -342,6 +342,154 @@ def _close(computed: float, claimed: float, tolerance: float = 0.005) -> bool:
     return abs(computed - claimed) <= max(tolerance * abs(claimed), 1e-6)
 
 
+def _match_ticks(
+    pool_events: list[dict], nfpm_events: list[dict]
+) -> dict[int, tuple[int, int]]:
+    """Map NFPM tokenId -> (tickLower, tickUpper) via the matching pool Mint.
+
+    The NFPM IncreaseLiquidity event and the pool Mint event are emitted in the
+    same transaction with the same liquidity and deposited amounts. Two NFTs can
+    share the NFPM owner and ticks, so the transaction match is what separates
+    them.
+    """
+    mints_by_tx: dict[str, list[dict]] = {}
+    for row in pool_events:
+        if row["event_type"] == "Mint":
+            mints_by_tx.setdefault(row["tx_hash"], []).append(row)
+
+    used: set[int] = set()
+    ticks: dict[int, tuple[int, int]] = {}
+    for row in sorted(nfpm_events, key=_key):
+        if row["event_type"] != "IncreaseLiquidity":
+            continue
+        token_id = int(row["token_id"])
+        if token_id in ticks:
+            continue
+        candidates = mints_by_tx.get(row["tx_hash"], [])
+        exact = [
+            mint
+            for mint in candidates
+            if id(mint) not in used
+            and int(mint["amount"]) == int(row["liquidity"])
+            and int(mint["amount0"]) == int(row["amount0"])
+            and int(mint["amount1"]) == int(row["amount1"])
+        ]
+        if not exact:
+            exact = [
+                mint
+                for mint in candidates
+                if id(mint) not in used
+                and int(mint["amount"]) == int(row["liquidity"])
+            ]
+        if exact:
+            mint = exact[0]
+            ticks[token_id] = (int(mint["tick_lower"]), int(mint["tick_upper"]))
+            used.add(id(mint))
+    return ticks
+
+
+def validate_tokens(
+    pool_events: list[dict],
+    nfpm_events: list[dict],
+    meta: PoolMeta,
+    max_positions: int = 10,
+    tolerance: float = 0.005,
+) -> list[dict]:
+    """Validate real positions per NFPM `tokenId`.
+
+    This avoids the `(owner, ticks)` grouping bug: the NFPM owns every NFT, and
+    several tokenIds can share the same ticks.
+    """
+    ticks = _match_ticks(pool_events, nfpm_events)
+    groups: dict[int, list[dict]] = {}
+    for row in nfpm_events:
+        if row["event_type"] in ("IncreaseLiquidity", "DecreaseLiquidity", "Collect"):
+            groups.setdefault(int(row["token_id"]), []).append(row)
+
+    results: list[dict] = []
+    for token_id, rows in groups.items():
+        rows.sort(key=_key)
+        if rows[0]["event_type"] != "IncreaseLiquidity":
+            continue
+        if token_id not in ticks:
+            continue
+        if not any(row["event_type"] == "Collect" for row in rows):
+            continue
+
+        lower, upper = ticks[token_id]
+        liquidity = 0
+        cursor = (-1, -1)
+        accrued0 = 0.0
+        accrued1 = 0.0
+        principal0 = 0.0
+        principal1 = 0.0
+        claims: list[dict] = []
+
+        for row in rows:
+            event_type = row["event_type"]
+            here = _key(row)
+            if event_type == "IncreaseLiquidity":
+                fee0, fee1 = accrue_position_exact(
+                    pool_events, lower, upper, liquidity, cursor, here, meta
+                )
+                accrued0 += fee0
+                accrued1 += fee1
+                liquidity += int(row["liquidity"])
+                cursor = here
+            elif event_type == "DecreaseLiquidity":
+                fee0, fee1 = accrue_position_exact(
+                    pool_events, lower, upper, liquidity, cursor, here, meta
+                )
+                accrued0 += fee0
+                accrued1 += fee1
+                liquidity -= int(row["liquidity"])
+                principal0 += int(row["amount0"]) / (10**meta.decimals0)
+                principal1 += int(row["amount1"]) / (10**meta.decimals1)
+                cursor = here
+            elif event_type == "Collect":
+                fee0, fee1 = accrue_position_exact(
+                    pool_events, lower, upper, liquidity, cursor, here, meta
+                )
+                accrued0 += fee0
+                accrued1 += fee1
+                claimed0 = int(row["amount0"]) / (10**meta.decimals0) - principal0
+                claimed1 = int(row["amount1"]) / (10**meta.decimals1) - principal1
+                claims.append(
+                    {
+                        "block_number": int(row["block_number"]),
+                        "computed0": accrued0,
+                        "claimed0": claimed0,
+                        "computed1": accrued1,
+                        "claimed1": claimed1,
+                        "ok": _close(accrued0, claimed0, tolerance)
+                        and _close(accrued1, claimed1, tolerance),
+                    }
+                )
+                accrued0 = 0.0
+                accrued1 = 0.0
+                principal0 = 0.0
+                principal1 = 0.0
+                cursor = here
+            if liquidity < 0:
+                break
+
+        if not claims:
+            continue
+        results.append(
+            {
+                "token_id": token_id,
+                "tick_lower": lower,
+                "tick_upper": upper,
+                "claims": claims,
+                "ok": all(claim["ok"] for claim in claims),
+            }
+        )
+
+    results.sort(key=lambda item: -sum(c["claimed0"] for c in item["claims"]))
+    return results[:max_positions]
+
+
+
 def validate_positions(
     events: list[dict],
     swaps: list[dict],

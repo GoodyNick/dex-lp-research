@@ -350,6 +350,104 @@ def test_validate_positions_exact_single_segment():
     assert results[0]["claims"][0]["computed0"] > 0
 
 
+def test_validate_tokens_separates_two_tokens_with_same_ticks():
+    from src.state import validate_tokens
+
+    pre, mid, post = tick_to_sqrt(0), tick_to_sqrt(-1), tick_to_sqrt(-2)
+    net_a = _net_zero_for_one(L, pre, mid)
+    gross_a = int(net_a / (1 - FEE))
+    fee_a = gross_a - net_a
+    net_b = _net_zero_for_one(2 * L, mid, post)
+    gross_b = int(net_b / (1 - FEE))
+    fee_b = (gross_b - net_b) * 0.5  # active L is 2L, token B is half
+
+    def mint(tx, block, amount1):
+        return {
+            "event_type": "Mint",
+            "owner": "0x03a520b32c04bf3beef7beb72e919cf822ed34f1",
+            "tick_lower": -10,
+            "tick_upper": 10,
+            "amount": L,
+            "amount0": 0,
+            "amount1": amount1,
+            "tx_hash": tx,
+            "block_number": block,
+            "log_index": 0,
+        }
+
+    def swap(tx, block, gross, liquidity, pre_sqrt, post_sqrt, pre_tick, post_tick):
+        return {
+            "event_type": "Swap",
+            "amount0": gross,
+            "amount1": -1,
+            "sqrt_price_x96": int(post_sqrt * (2**96)),
+            "tick": post_tick,
+            "liquidity": liquidity,
+            "tx_hash": tx,
+            "block_number": block,
+            "log_index": 0,
+        }
+
+    pool_events = [
+        {
+            "event_type": "Initialize",
+            "sqrt_price_x96": int(pre * (2**96)),
+            "tick": 0,
+            "tx_hash": "0xinit",
+            "block_number": 1,
+            "log_index": 0,
+        },
+        mint("0xA", 2, 100),
+        swap("0xA", 3, gross_a, L, pre, mid, 0, -1),
+        mint("0xB", 4, 200),
+        swap("0xB", 5, gross_b, 2 * L, mid, post, -1, -2),
+    ]
+    nfpm_events = [
+        {
+            "event_type": "IncreaseLiquidity",
+            "token_id": 1,
+            "liquidity": L,
+            "amount0": 0,
+            "amount1": 100,
+            "tx_hash": "0xA",
+            "block_number": 2,
+            "log_index": 0,
+        },
+        {
+            "event_type": "Collect",
+            "token_id": 1,
+            "amount0": int(round(fee_a)),
+            "amount1": 0,
+            "tx_hash": "0xA",
+            "block_number": 3,
+            "log_index": 1,
+        },
+        {
+            "event_type": "IncreaseLiquidity",
+            "token_id": 2,
+            "liquidity": L,
+            "amount0": 0,
+            "amount1": 200,
+            "tx_hash": "0xB",
+            "block_number": 4,
+            "log_index": 0,
+        },
+        {
+            "event_type": "Collect",
+            "token_id": 2,
+            "amount0": int(round(fee_b)),
+            "amount1": 0,
+            "tx_hash": "0xB",
+            "block_number": 6,
+            "log_index": 0,
+        },
+    ]
+    results = validate_tokens(pool_events, nfpm_events, _meta(), max_positions=10)
+    assert {r["token_id"] for r in results} == {1, 2}
+    assert all(r["ok"] for r in results), results
+
+
+
 def test_validate_positions_burn_principal_is_not_fee():
     results = validate_positions(_exact_lifecycle(burn=True), [], _meta())
     assert len(results) == 1

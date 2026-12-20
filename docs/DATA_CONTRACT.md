@@ -268,13 +268,12 @@ Before any strategy result is reported:
   **stop** and fix the accounting. Do not report strategy results with a failing
   validation.
 
-**Known result (2026-12-20):** tick-walking is implemented. On the 100k-block
-from-deployment snapshot, **3 of 5** positions pass at this tolerance; token1
-fees match to ~0.002%, while token0 remains low. Free historical `eth_call` is
-available (thirdweb/drpc/blastapi), so this is not a data-access block. The
-likely cause is that this validator groups by `(owner, ticks)` and merges
-multiple NFT `tokenId`s; validate per `tokenId` before judging the tick-walk.
-Phase A is not accepted until this passes.
+**Known result (2026-12-20):** tick-walking is implemented and per-`tokenId`
+validation exists. Both give **3 of 5** positions at this tolerance, with the
+same tokenIds and values; token1 matches to ~0.002%, token0 is low. The gap is in
+the tick-walk, not in `(owner, ticks)` grouping. Next: reconstruct
+`feeGrowthGlobal0X128` step-by-step and compare with on-chain. Phase A is not
+accepted until this passes.
 
 This is the invariant-5 check: if the simulator cannot reproduce what real LPs
 actually collected, its number for a hypothetical position is not evidence.

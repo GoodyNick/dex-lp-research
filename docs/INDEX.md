@@ -26,8 +26,9 @@ Map of the repository. Status: **active** (in use), **planned** (not built yet).
 | `src/events.py` | active | v3 topic0 derivation and log decoders |
 | `src/pools.py` | active | pool metadata, factory resolution, price conversion |
 | `src/ingest.py` | active | fetch → decode → Parquet → manifest |
-| `src/state.py` | active | tick liquidity reconstruction; provisional fee accrual |
-| `src/cli.py` | active | `show-pool`, `find-block`, `find-deployment`, `ingest`, `reconstruct`, `validate`, `smoke` |
+| `src/state.py` | active | tick liquidity reconstruction; tick-walk fee accrual; per-tokenId validation |
+| `src/nfpm.py` | active | NFPM event ingestion for per-`tokenId` validation |
+| `src/cli.py` | active | `show-pool`, `find-block`, `find-deployment`, `ingest`, `ingest-nfpm`, `reconstruct`, `validate`, `validate-tokens`, `smoke` |
 | `src/position.py` | planned | simulate a CLMM position: fees, IL, gas, rebalances |
 | `src/benchmark.py` | planned | HODL comparison at identical entry/exit |
 | `src/report.py` | planned | per-period results, drawdown, contributor concentration |
