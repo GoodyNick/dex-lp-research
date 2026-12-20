@@ -25,6 +25,7 @@ from .ingest import DEFAULT_CHUNK, ingest_pool, load_events, load_swaps
 from .nfpm import NFPM, ingest_nfpm, load_nfpm
 from .pools import get_pool_meta
 from .rpc import Rpc
+from .sqd import DEFAULT_EVENTS, ingest_sqd
 from .state import reconstruct_liquidity, validate_positions, validate_tokens
 
 RPCS = {
@@ -180,6 +181,21 @@ def cmd_ingest_nfpm(args) -> None:
     print(json.dumps(meta, indent=2))
 
 
+def cmd_ingest_sqd(args) -> None:
+    events = tuple(
+        name.strip() for name in args.events.split(",") if name.strip()
+    )
+    meta = ingest_sqd(
+        args.pool,
+        args.from_block,
+        args.to_block,
+        out_root=args.out,
+        event_names=events,
+        batch_rows=args.batch_rows,
+    )
+    print(json.dumps(meta, indent=2))
+
+
 def cmd_validate_tokens(args) -> None:
     events_path, _, _ = _paths(args.chain, args.pool, args.out)
     pool_events = load_events(events_path)
@@ -274,6 +290,15 @@ def build_parser() -> argparse.ArgumentParser:
     ingest_nfpm_p.add_argument("--chunk", type=int, default=DEFAULT_CHUNK)
     ingest_nfpm_p.add_argument("--nfpm", default=None)
     ingest_nfpm_p.set_defaults(func=cmd_ingest_nfpm)
+
+    ingest_sqd_p = sub.add_parser("ingest-sqd", parents=[common])
+    ingest_sqd_p.add_argument("--from-block", type=int, required=True)
+    ingest_sqd_p.add_argument("--to-block", type=int, required=True)
+    ingest_sqd_p.add_argument(
+        "--events", default=",".join(DEFAULT_EVENTS)
+    )
+    ingest_sqd_p.add_argument("--batch-rows", type=int, default=50_000)
+    ingest_sqd_p.set_defaults(func=cmd_ingest_sqd)
 
     validate_tokens_p = sub.add_parser("validate-tokens", parents=[common])
     validate_tokens_p.add_argument("--max-positions", type=int, default=10)
