@@ -12,6 +12,8 @@ reconstruction is verified. Exact fee accrual is still in progress. **No E00
 result, no PnL figure, and no chart yet.** Details in
 [`docs/STATUS.md`](docs/STATUS.md).
 
+New here? [`docs/PROJECT_MAP.md`](docs/PROJECT_MAP.md) is the one-page visual map.
+
 ---
 
 ## The question

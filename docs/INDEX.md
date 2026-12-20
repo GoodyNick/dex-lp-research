@@ -11,6 +11,7 @@ Map of the repository. Status: **active** (in use), **planned** (not built yet).
 | `docs/EXPERIMENTS.md` | active | pre-registered config log; a config not listed here may not run |
 | `docs/DATA_CONTRACT.md` | active | frozen ingestion ↔ simulation interface: events, normalization, cache, checks |
 | `docs/GLOSSARY.md` | active | term lookup; add with `/glossary <term>` |
+| `docs/PROJECT_MAP.md` | active | one-page visual map: data → state → logic → test, with guardrails |
 | `docs/PROJECT_MAP.md` | active | one-page visual map: question → data → state → logic → test, with guardrails |
 | `src/` | active | Phase A ingestion/reconstruction built; position/simulate/report planned |
 | `tests/` | active | unit tests for price, decoding, liquidity, fee accrual |
@@ -38,3 +39,4 @@ Map of the repository. Status: **active** (in use), **planned** (not built yet).
 - `docs/FEASIBILITY.md` — the feasibility plan (the deliverable)
 - `docs/EXPERIMENTS.md` — pre-registered config log
 - `docs/DATA_CONTRACT.md` — frozen ingestion ↔ simulation interface
+- `docs/PROJECT_MAP.md` — one-page visual map of the pipeline

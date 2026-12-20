@@ -1,6 +1,6 @@
 # Status
 
-**Last updated:** 2026-12-09
+**Last updated:** 2026-12-20
 **Phase:** Phase A core built — ingestion and exact liquidity reconstruction
 work; exact fee accrual has **not** passed validation. No strategy result yet.
 
