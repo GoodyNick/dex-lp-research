@@ -53,11 +53,11 @@ mismatches**. Starting mid-history does not reconstruct correctly.
 **Not accepted:** fee accrual. Tick-walking is implemented and per-`tokenId`
 validation now exists; both give **3 of 5** real positions at 0.5%, with the same
 tokenIds and values. Token1 fees match to ~0.002%; token0 is low (−1.9% deep in
-range, −23% for a position whose swaps cross its upper boundary). The gap is in
-the tick-walk, not in `(owner, ticks)` grouping. Next: reconstruct
-`feeGrowthGlobal0X128` step-by-step and compare with on-chain (free historical
-`eth_call` works on thirdweb/drpc/blastapi). See `docs/DECISIONS.md`
-(2026-12-20) and `docs/DATA_CONTRACT.md` §9.
+range, −23% for a boundary case). The reconstructed `feeGrowthGlobal` matches
+chain to 2.2e-6 for token1 and −0.47% for token0; `protocolFees()` is `(0,0)`.
+So the step split is close; the remaining gap is v3 crossing attribution at the
+position level. See `docs/DECISIONS.md` (2026-12-20) and
+`docs/DATA_CONTRACT.md` §9.
 
 **No E00 run until this passes.**
 
@@ -66,15 +66,14 @@ the tick-walk, not in `(owner, ticks)` grouping. Next: reconstruct
 > Work in `~/Dev/dex-lp-research`. Read `AGENTS.md`, `docs/STATUS.md`,
 > `docs/DECISIONS.md`, `docs/DATA_CONTRACT.md`, and the Phase A status.
 >
-> Task: isolate the **token0** gap in tick-walk fee accrual. Per-`tokenId`
-> validation is implemented and gives the same 3/5, so the bug is in the step
-> allocation, not in `(owner, ticks)` grouping. Reconstruct
-> `feeGrowthGlobal0X128` step-by-step from `Swap` events and compare with the
-> on-chain value at the snapshot end block (free historical `eth_call`:
-> thirdweb/drpc/blastapi). If the global matches, the bug is in the position
-> inside/share accounting; if not, in the step split. Then fix it and re-run §9
-> on at least 10 tokenIds. Do not build the strategy simulator or run E00 until
-> validation passes at `max(0.5%, 1e-6)`. Free data only; no push.
+> Task: close the **token0 crossing-attribution** gap. The global fee split
+> matches chain (`g1` 2.2e-6, `g0` −0.47%; `protocolFees()` is zero), so the
+> position-level error is in v3 tick-crossing attribution, not the swap total.
+> Implement the exact `feeGrowthInside` accounting on reconstructed state
+> (maintain `feeGrowthOutside` toggles), or compare against NFPM
+> `positions(tokenId)` at the Collect pre-state. Re-run §9 on at least 10
+> tokenIds. Do not build the strategy simulator or run E00 until validation
+> passes at `max(0.5%, 1e-6)`. Free data only; no push.
 
 ## Repo state
 

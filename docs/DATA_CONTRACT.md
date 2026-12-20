@@ -270,10 +270,11 @@ Before any strategy result is reported:
 
 **Known result (2026-12-20):** tick-walking is implemented and per-`tokenId`
 validation exists. Both give **3 of 5** positions at this tolerance, with the
-same tokenIds and values; token1 matches to ~0.002%, token0 is low. The gap is in
-the tick-walk, not in `(owner, ticks)` grouping. Next: reconstruct
-`feeGrowthGlobal0X128` step-by-step and compare with on-chain. Phase A is not
-accepted until this passes.
+same tokenIds and values; token1 matches to ~0.002%, token0 is low. Reconstructed
+`feeGrowthGlobal` matches chain to 2.2e-6 for token1 and −0.47% for token0;
+`protocolFees()` is `(0,0)`. The step split is close; the remaining gap is v3
+crossing attribution at the position level. Phase A is not accepted until this
+passes.
 
 This is the invariant-5 check: if the simulator cannot reproduce what real LPs
 actually collected, its number for a hypothetical position is not evidence.

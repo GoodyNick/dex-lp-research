@@ -50,7 +50,7 @@ used; update the existing row instead of adding a duplicate.
 | Swap event | Pool event carrying amounts, `sqrtPriceX96`, active liquidity, and tick; the atom of fee accrual. | DATA_CONTRACT §3 |
 | Mint / Burn event | Add or remove liquidity; used to reconstruct tick liquidity. | DATA_CONTRACT §6 |
 | Collect event | An LP claiming accrued fees; the validation target for the simulator. | DATA_CONTRACT §9 |
-| Position manager (NFPM) | Contract that holds v3 positions as NFTs and emits `IncreaseLiquidity`/`DecreaseLiquidity`/`Collect`. | DATA_CONTRACT §3 |
+| NFPM (position manager) | Nonfungible Position Manager: the contract that holds each v3 position as an NFT, so positions are identified by `tokenId` rather than by owner, emitting `IncreaseLiquidity`/`DecreaseLiquidity`/`Collect`. | DATA_CONTRACT §3, §9, DECISIONS (per-`tokenId` validation), `src/nfpm.py` |
 | Break-even capital | Position size at which gas plus swap cost equals fee income. | FEASIBILITY §7 |
 | Deflation / multiple testing | Adjusting a reported result for the number of configurations tried. | AGENTS inherited lessons |
 | Top-5 concentration | Share of net PnL from the five largest contributors; a red flag if it exceeds the total. | FEASIBILITY §5 |

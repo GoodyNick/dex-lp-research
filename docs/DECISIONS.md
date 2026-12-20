@@ -181,11 +181,15 @@ snapshot the result is **still 3/5, with the same tokenIds and the same values**
 — so `(owner, ticks)` grouping was **not** the cause. The token0 gap is in the
 tick-walk itself, specifically zeroForOne swaps that cross the upper boundary.
 
-**Next diagnostic:** reconstruct `feeGrowthGlobal0X128` step-by-step from the
-swaps and compare it with the on-chain value at the end block. Free historical
-`eth_call` works on thirdweb/drpc/blastapi, so this is available. If the global
-matches, the bug is in the position share/inside accounting; if not, it is in the
-step allocation. Phase A is still not accepted.
+**Global check (same day):** reconstructing `feeGrowthGlobal` from the same
+segments at block 3,720,400 gives `g1` within **2.2e-6** of chain and `g0`
+**−0.47%**. `protocolFees()` is `(0, 0)`, so the small `g0` gap is not a protocol
+fee. The step split is therefore close; the larger position-level token0 gap is
+boundary attribution, not the global total. Crediting the whole crossing step to
+the entering side overshot (token 8782: 0.000665 vs 0.000447), so the below-only
+split is retained (0.000342). Exact v3 crossing attribution remains open.
+
+Phase A is still not accepted.
 
 ## Open decisions
 
