@@ -1,0 +1,27 @@
+# Data (pool history, caches) is not source
+data/
+*.parquet
+*.feather
+*.csv
+
+# Python
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+
+# Secrets and local state
+.env
+*.sqlite
+*.sqlite3
+*.key
+*.pem
+
+# Editors / OS
+.vscode/
+.idea/
+.DS_Store

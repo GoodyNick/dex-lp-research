@@ -1,0 +1,167 @@
+# Decisions log
+
+Append-only. Newest last.
+
+---
+
+## 2026-12-05 — Inherited conclusions from `freqai-custom-models`
+
+The project was started after a three-month FreqAI study that ended in an
+out-of-sample failure. These findings are carried over because they transfer;
+the code does not.
+
+**1. Gross is not net.** In the FreqAI strategy, fees consumed 77–83% of gross
+profit while the signal itself was statistically real. The analogous risk here is
+quoting fee APR while ignoring impermanent loss and gas. Every number in this
+project will be decomposed before it is reported.
+
+**2. A real signal can still be untradeable.** Per-window IC was 0.16 with
+p=0.001 and the strategy still lost money on unseen data. Here: a pool can have a
+genuinely high fee APR and still underperform holding.
+
+**3. Concentration is a red flag.** In every period, the top five trades
+accounted for more than the entire profit. Check the top-contributor share of any
+LP result before trusting the total.
+
+**4. Parameter optima that move between regimes are noise.** Rank thresholds and
+stop widths disagreed between bull and bear periods there. Range width and
+rebalance frequency will be tested across different market conditions here, and a
+setting that only works in one regime will be rejected.
+
+**5. Leakage hides in the boring parts.** There, a feature subtracted the mean of
+the entire data slice. Here, the equivalent is evaluating a past position with a
+pool composition that includes future state, or selecting pools by today's TVL.
+
+**6. Deflate for trials.** Every configuration tested is logged, so the reported
+result can be adjusted for the search that produced it.
+
+**7. Structure beats prediction.** The most promising directions identified at
+the end of that project were structural (fee income, calendar events), not
+forecasting. LP is attractive precisely because the return source is fee income,
+not a price prediction.
+
+## 2026-12-05 — Project started
+
+**Decision:** pursue DEX concentrated-liquidity LP as the next candidate, in a
+separate repository.
+
+**Why:** it is latency-tolerant (unlike CEX market making), uses the owner's DeFi
+background, needs no prediction, and can be evaluated with free public data.
+
+## 2026-12-07 — Pool set verified on-chain; one correction
+
+**Decision:** lock the Base WETH/USDC three-tier set and the held-out set below,
+and record the on-chain verification performed for this plan.
+
+All addresses were checked live on 2026-12-07: `fee()`, `token0()`/`token1()`,
+and `getPool(token0, token1, fee)` against the chain's factory. Token order is
+**token0 = WETH, token1 = USDC** on every pool.
+
+| Role | Pool | Address | Verified |
+|---|---|---|---|
+| 0.30% | Base WETH/USDC | `0x6c561b446416e1a00e8e93e221854d6ea4171372` | factory pool |
+| 0.05% (baseline) | Base WETH/USDC | `0xd0b53d9277642d899df5c87a3966a349a798f224` | factory pool |
+| 0.01% | Base WETH/USDC | `0xb4cb800910b228ed3d0834cf79d697127bbb00e5` | factory pool |
+| held-out | Arbitrum WETH/USDC | `0xc6962004f452be9203591991d15f6b388e09e8d0` | factory pool |
+
+**Correction to the staged plan.** The staged provisional 0.01% address
+`0x72ab388e2e2f6facef59e3c3fa2c4e29011c2d38` reports identical tokens and fee
+(100 bps, WETH/USDC) but is **not** what the factory `getPool(WETH, USDC, 100)`
+resolves to. The factory returns `0xb4cb800910b228ed3d0834cf79d697127bbb00e5`.
+Because the study enumerates pools via the factory, use the **factory-canonical**
+`0xb4cb…00e5`. Treat the staged `0x72ab…2d38` as non-canonical (possibly a fork or
+an earlier incarnation) and do not use it.
+
+**Factory addresses are chain-dependent.** Base uses
+`0x33128a8fC17869897dcE68Ed026d694621f6FDfD`; Arbitrum uses the canonical
+mainnet factory `0x1F98431c8aD98523631AE4a59f267346ea31F984`. Do not reuse the
+Base address on other chains.
+
+**Substitution rule.** If a tier clears no ≥ $1M at-as-of pool on Base, substitute
+the same-tier Arbitrum WETH/USDC pool and log the substitution here. No
+substitution was needed on 2026-12-07.
+
+## 2026-12-07 — Feasibility gate pre-registered
+
+**Decision:** the gate and baseline configuration below are committed **before**
+any backtest. They are evaluated on the baseline config `E00` (Base WETH/USDC
+0.05%, ±2σ trailing-30-day, rebalance on range exit + 24 h cooldown, $5k, fees not
+compounded), over 2025-12-07 → 2026-12-07, at both $5k and $50k.
+
+| Verdict | Criteria |
+|---|---|
+| **GO** | net excess over HODL ≥ +10 pp; positive in ≥2 of 3 four-month blocks; max drawdown ≤ HODL +5 pp; top-5 episodes < 50% of excess; still positive at 1.5× costs |
+| **MAYBE** | +5 to +10 pp, or passes return but fails one robustness check |
+| **NO** | < +5 pp, negative, or fails at both capital levels |
+
+If the gate proves wrong, record why **here**; do not move it (invariant 7).
+
+## 2026-12-07 — Closed open decisions
+
+- **HODL benchmark:** primary = 50/50 by USD value at entry, untouched; secondary
+  = the same initial token amounts as the LP position. Not rebalanced.
+- **Gas:** modelled per rebalance action from measured Base L2 costs (median of
+  real txs), with 1.5× and 3× stress cases; mainnet as reference only.
+- **Fee compounding:** off in the primary; a compounded variant is a separate,
+  logged experiment.
+- **Re-balance modelling horizon `h`:** 30 days (baseline); sensitivity runs at
+  7 d and 90 d are logged experiments.
+
+## 2026-12-09 — Phase A: exact reconstruction, approximate fee accrual
+
+First live build, on Base WETH/USDC 0.05% (`0xd0b5…f224`, deployment block
+**3,620,407**). Findings:
+
+1. **Exact liquidity reconstruction works.** Replaying `Mint`/`Burn` from
+   deployment reproduces every `Swap.liquidity` over 100k blocks: **582 swaps,
+   0 mismatches**. Starting mid-history does not work (all swaps mismatch), so
+   ingestion must start at deployment for reconstruction.
+
+2. **Per-swap fee share is not exact.** Crediting `L_pos / L_active` at the
+   swap's *post-swap* tick passed only **2 of 5** real positions at the 0.5%
+   tolerance; failures were 4–45% off. Cause: a swap that crosses the position's
+   range earns fees while crossing, but the post-swap tick can be outside the
+   range; and active `L` changes within the swap. A position can therefore be
+   under- or over-credited.
+
+3. **`Collect` includes principal, not just fees.** The pool transfers
+   `tokensOwed`, which `Burn` credits with the principal. Validation must
+   subtract `Burn.amount0/1` from the following `Collect`; this fixed a false
+   failure. A validator must also use token-level (NFPM `tokenId`) lifecycle, not
+   `(owner, ticks)`, which merges multiple NFTs and pre-window positions.
+
+4. **Free RPC limits.** `base.publicnode.com` requires an archive token for
+   historical logs; `base.drpc.org` caps `eth_getLogs` at 100 blocks;
+   `base.meowrpc.com` disables it; `mainnet.base.org` rate-limits bursts.
+   **Tenderly gateway** serves 1000-block historical ranges and is the current
+   default, with 1000-block chunks and 0.2 s pacing.
+
+5. **Pool `Collect` ABI.** `recipient` is **not indexed**: topics are
+   `owner`, `tickLower`, `tickUpper`; `recipient` is the first data word. The
+   decoder has been corrected.
+
+**Decision:** Phase A is **not accepted** until exact fee accrual passes the §9
+validation. Per-swap share must not be used for the gate. Next: tick-walk each
+swap across tick boundaries, or use `feeGrowthGlobal`/`feeGrowthInside` deltas,
+then re-validate on ≥10 positions per pool.
+
+## 2026-12-20 — Repo prepared for publication
+
+- **Invariant 1 amended:** a push now requires explicit owner approval in the
+  current session (previously: never push). No remote is configured and nothing
+  has been pushed.
+- **README rewritten** to state the pre-registered question, pool set, gate,
+  Phase A status, and the exact-fee-accrual gap. It no longer claims “no code”.
+- **MIT license added**; `pyproject.toml` now has `readme`, `license`, and
+  `authors`.
+- **Local absolute path removed** from `docs/FEASIBILITY.md`.
+- Publication is gated on exact fee accrual passing §9 validation and E00
+  producing a decomposed result and one chart.
+
+## Open decisions
+
+- **Exact fee accrual method:** tick-walking vs `feeGrowth` deltas. Tick-walking
+  needs the tick distribution we already reconstruct; `feeGrowth` needs archive
+  `eth_call` at position boundaries. Pick one before any strategy result.
+- Whether to proceed to the strategy simulator after exact fee accrual passes.
+  Per `docs/STATUS.md`, no E00 run until the validator passes.
