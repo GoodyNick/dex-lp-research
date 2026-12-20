@@ -268,13 +268,10 @@ Before any strategy result is reported:
   **stop** and fix the accounting. Do not report strategy results with a failing
   validation.
 
-**Known result (2026-12-20):** tick-walking is implemented and per-`tokenId`
-validation exists. Both give **3 of 5** positions at this tolerance, with the
-same tokenIds and values; token1 matches to ~0.002%, token0 is low. Reconstructed
-`feeGrowthGlobal` matches chain to 2.2e-6 for token1 and −0.47% for token0;
-`protocolFees()` is `(0,0)`. The step split is close; the remaining gap is v3
-crossing attribution at the position level. Phase A is not accepted until this
-passes.
+**Known result (2026-12-20):** after fixing the `zeroForOne` initialized-tick
+step (pre-cross liquidity to the lower boundary), `validate-tokens` passes
+**5 of 5** tokenIds at this tolerance. Phase A still requires ≥10 positions per
+pool; the 100k-block snapshot has 5 eligible. A larger snapshot is next.
 
 This is the invariant-5 check: if the simulator cannot reproduce what real LPs
 actually collected, its number for a hypothetical position is not evidence.

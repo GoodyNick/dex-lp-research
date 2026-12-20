@@ -50,30 +50,32 @@ liquidity reconstruction, CLI, and tests.
 deployment block **3,620,407**. Over 100k blocks: **582 swaps, 0 liquidity
 mismatches**. Starting mid-history does not reconstruct correctly.
 
-**Not accepted:** fee accrual. Tick-walking is implemented and per-`tokenId`
-validation now exists; both give **3 of 5** real positions at 0.5%, with the same
-tokenIds and values. Token1 fees match to ~0.002%; token0 is low (−1.9% deep in
-range, −23% for a boundary case). The reconstructed `feeGrowthGlobal` matches
-chain to 2.2e-6 for token1 and −0.47% for token0; `protocolFees()` is `(0,0)`.
-So the step split is close; the remaining gap is v3 crossing attribution at the
-position level. See `docs/DECISIONS.md` (2026-12-20) and
-`docs/DATA_CONTRACT.md` §9.
+**Accepted on 5/5:** exact fee accrual now passes **5 of 5** real tokenIds at
+0.5% on the 100k-block from-deployment snapshot. The fix: `zeroForOne` at an
+initialized current tick must step to that tick's lower boundary with pre-cross
+liquidity. Phase A still requires **≥10 positions per pool**; this snapshot has
+5 eligible. Next: a larger from-deployment snapshot, then E00.
 
-**No E00 run until this passes.**
+**No E00 run until ≥10/pool passes.**
 
 ## Next session brief (paste this)
 
 > Work in `~/Dev/dex-lp-research`. Read `AGENTS.md`, `docs/STATUS.md`,
 > `docs/DECISIONS.md`, `docs/DATA_CONTRACT.md`, and the Phase A status.
 >
-> Task: close the **token0 crossing-attribution** gap. The global fee split
-> matches chain (`g1` 2.2e-6, `g0` −0.47%; `protocolFees()` is zero), so the
-> position-level error is in v3 tick-crossing attribution, not the swap total.
-> Implement the exact `feeGrowthInside` accounting on reconstructed state
-> (maintain `feeGrowthOutside` toggles), or compare against NFPM
-> `positions(tokenId)` at the Collect pre-state. Re-run §9 on at least 10
-> tokenIds. Do not build the strategy simulator or run E00 until validation
-> passes at `max(0.5%, 1e-6)`. Free data only; no push.
+> Task: extend the from-deployment snapshot until at least **10 eligible
+> tokenIds per pool** are available, then run `validate-tokens` on ≥10 per pool.
+> Exact fee accrual already passes 5/5 on the 100k-block snapshot; the remaining
+> acceptance criterion is sample size, not correctness. Commands:
+>
+> ```bash
+> python -m src.cli ingest --pool <pool> --from-block 3620400 --to-block <larger>
+> python -m src.cli ingest-nfpm --from-block 3620400 --to-block <larger>
+> python -m src.cli validate-tokens --pool <pool> --max-positions 20
+> ```
+>
+> Do not run E00 until ≥10/pool passes at `max(0.5%, 1e-6)`. Free data only; no
+> push.
 
 ## Repo state
 

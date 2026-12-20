@@ -183,8 +183,14 @@ def walk_swap_fees(
             index = bisect_right(boundaries, tick) - 1
             next_tick = boundaries[index] if index >= 0 else None
             if next_tick == tick:
-                tick -= 1
-                continue
+                # The current tick is initialized, so its lower boundary is at
+                # or below the current price. Only skip when the price is
+                # exactly on the boundary; otherwise step to it with the
+                # current liquidity, then cross.
+                sqrt_boundary = tick_to_sqrt(tick)
+                if abs(sqrt_p - sqrt_boundary) <= 1e-12 * max(sqrt_p, 1e-30):
+                    tick -= 1
+                    continue
             if next_tick is None:
                 sqrt_next, cross = sqrt_t, False
             else:

@@ -191,6 +191,21 @@ split is retained (0.000342). Exact v3 crossing attribution remains open.
 
 Phase A is still not accepted.
 
+## 2026-12-20 — Phase A fee accrual passes 5/5; root cause fixed
+
+The token0 gap came from the `zeroForOne` tick-boundary case. v3's current tick
+is the floor, so the price is normally **above** the current tick's lower
+boundary. When that tick is initialized, the step to the boundary must use the
+**pre-cross** liquidity, then cross. The code skipped the step (`tick -= 1`) and
+used the post-cross liquidity for the whole move, inflating net input and
+producing negative fees on some swaps. That is also why token1 was exact
+(`oneForZero` has no such skip) and token0 was not.
+
+After the fix, `validate-tokens` passes **5 of 5** tokenIds at 0.5%; token0 now
+matches (e.g. token 8782: 0.00044655 vs 0.00044656). Phase A acceptance still
+requires **≥10 positions per pool**; the current 100k-block snapshot has only 5
+eligible. Next: a larger from-deployment snapshot, then E00 + one chart.
+
 ## Open decisions
 
 - **Exact fee accrual method:** tick-walking vs `feeGrowth` deltas. Tick-walking

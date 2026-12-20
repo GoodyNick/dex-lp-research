@@ -7,10 +7,10 @@ impermanent loss, gas, and rebalance costs?**
 This is a research repository, not a trading system. No wallet, no signing, no
 live component. Read-only public RPC only.
 
-**Status (2026-12-20):** Phase A data pipeline is built and liquidity
-reconstruction is verified. Exact fee accrual is still in progress. **No E00
-result, no PnL figure, and no chart yet.** Details in
-[`docs/STATUS.md`](docs/STATUS.md).
+**Status (2026-12-20):** Phase A data pipeline and exact fee accrual are built.
+Fee accrual passes **5/5** real positions on a 100k-block snapshot; a
+≥10-position validation and the E00 run are pending. **No PnL figure or chart
+yet.** Details in [`docs/STATUS.md`](docs/STATUS.md).
 
 New here? [`docs/PROJECT_MAP.md`](docs/PROJECT_MAP.md) is the one-page visual map.
 
