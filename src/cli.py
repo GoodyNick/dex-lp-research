@@ -1,0 +1,248 @@
+"""Command line entry points for Phase A.
+
+Examples:
+
+  python -m src.cli show-pool --pool 0xd0b5...
+  python -m src.cli find-block --timestamp 2024-05-06T05:00:00Z
+  python -m src.cli ingest --pool 0xd0b5... --from-block 14000000 --to-block 14020000
+  python -m src.cli reconstruct --pool 0xd0b5...
+  python -m src.cli validate --pool 0xd0b5...
+  python -m src.cli smoke --pool 0xd0b5... --start 2024-05-06T05:00:00Z --blocks 20000
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+from datetime import datetime, timezone
+from pathlib import Path
+
+import pandas as pd
+
+from .ingest import DEFAULT_CHUNK, ingest_pool, load_events, load_swaps
+from .pools import get_pool_meta
+from .rpc import Rpc
+from .state import reconstruct_liquidity, validate_positions
+
+RPCS = {
+    "base": os.environ.get("BASE_RPC_URL", "https://base.gateway.tenderly.co"),
+    "arbitrum": os.environ.get(
+        "ARBITRUM_RPC_URL", "https://arbitrum-one-rpc.publicnode.com"
+    ),
+}
+BASE_FALLBACKS = (
+    "https://mainnet.base.org",
+    "https://base.publicnode.com",
+)
+
+
+def _rpc(chain: str, override: str | None) -> Rpc:
+    fallbacks = BASE_FALLBACKS if chain == "base" and not override else ()
+    return Rpc(override or RPCS[chain], fallbacks=fallbacks, min_interval=0.2)
+
+
+def _paths(chain: str, pool: str, root: str) -> tuple[Path, Path, Path]:
+    norm = Path(root) / "norm" / chain / pool
+    return norm / "events.parquet", norm / "swaps.parquet", norm / "meta.json"
+
+
+def parse_timestamp(value: str) -> int:
+    if value.isdigit():
+        return int(value)
+    text = value.replace("Z", "+00:00")
+    return int(datetime.fromisoformat(text).timestamp())
+
+
+def cmd_show_pool(args) -> None:
+    rpc = _rpc(args.chain, args.rpc)
+    meta = get_pool_meta(rpc, args.chain, args.pool)
+    print(json.dumps(meta.__dict__, indent=2))
+
+
+def cmd_find_block(args) -> None:
+    rpc = _rpc(args.chain, args.rpc)
+    timestamp = parse_timestamp(args.timestamp)
+    block = rpc.find_block_by_timestamp(timestamp)
+    print(json.dumps({"timestamp": timestamp, "block": block}, indent=2))
+
+
+def cmd_find_deployment(args) -> None:
+    rpc = _rpc(args.chain, args.rpc)
+    block = rpc.find_deployment_block(args.pool)
+    print(json.dumps({"pool": args.pool, "deployment_block": block}, indent=2))
+
+
+def cmd_ingest(args) -> None:
+    rpc = _rpc(args.chain, args.rpc)
+    to_block = args.to_block if args.to_block is not None else rpc.block_number() - 64
+    snapshot = ingest_pool(
+        rpc,
+        args.chain,
+        args.pool,
+        args.from_block,
+        to_block,
+        out_root=args.out,
+        chunk=args.chunk,
+    )
+    print(
+        json.dumps(
+            {
+                "pool": snapshot["pool"],
+                "from_block": snapshot["from_block"],
+                "to_block": snapshot["to_block"],
+                "event_counts": snapshot["event_counts"],
+                "files": snapshot["files"],
+            },
+            indent=2,
+        )
+    )
+
+
+def _meta(chain: str, pool: str, root: str):
+    from .pools import PoolMeta
+
+    doc = json.loads(_paths(chain, pool, root)[2].read_text())
+    return PoolMeta(
+        chain=doc["chain"],
+        address=doc["pool"],
+        token0=doc["token0"],
+        token1=doc["token1"],
+        fee=doc["fee"],
+        tick_spacing=doc["tick_spacing"],
+        decimals0=doc["decimals0"],
+        decimals1=doc["decimals1"],
+    )
+
+
+def cmd_reconstruct(args) -> None:
+    events_path, _, _ = _paths(args.chain, args.pool, args.out)
+    events = load_events(events_path)
+    swaps, mismatches = reconstruct_liquidity(events)
+    frame = pd.DataFrame(
+        [
+            {
+                "block_number": s["block_number"],
+                "log_index": s["log_index"],
+                "tick": s["tick"],
+                "event_liquidity": s["liquidity"],
+                "reconstructed_liquidity": s["reconstructed_liquidity"],
+            }
+            for s in swaps
+        ]
+    )
+    out_path = Path(args.out) / "norm" / args.chain / args.pool / "liquidity.parquet"
+    frame.to_parquet(out_path, index=False)
+    print(
+        json.dumps(
+            {
+                "swaps": len(swaps),
+                "mismatches": len(mismatches),
+                "first_mismatches": mismatches[:5],
+                "written": str(out_path),
+            },
+            indent=2,
+        )
+    )
+
+
+def cmd_validate(args) -> None:
+    events_path, swaps_path, _ = _paths(args.chain, args.pool, args.out)
+    events = load_events(events_path)
+    swaps = load_swaps(swaps_path)
+    meta = _meta(args.chain, args.pool, args.out)
+    results = validate_positions(
+        events, swaps, meta, max_positions=args.max_positions
+    )
+    print(json.dumps(results, indent=2))
+    if results:
+        passed = sum(1 for item in results if item["ok"])
+        print(f"\n{passed}/{len(results)} positions within tolerance")
+    else:
+        print("\nno eligible positions found")
+
+
+def cmd_smoke(args) -> None:
+    rpc = _rpc(args.chain, args.rpc)
+    timestamp = parse_timestamp(args.start)
+    start_block = rpc.find_block_by_timestamp(timestamp)
+    from_block = max(0, start_block - args.lookback)
+    to_block = from_block + args.blocks
+    print(
+        f"smoke window {from_block}..{to_block} "
+        f"({args.blocks} blocks from timestamp block {start_block})"
+    )
+    snapshot = ingest_pool(
+        rpc,
+        args.chain,
+        args.pool,
+        from_block,
+        to_block,
+        out_root=args.out,
+        chunk=args.chunk,
+    )
+    print(json.dumps({"event_counts": snapshot["event_counts"]}, indent=2))
+    args_from_ingest = argparse.Namespace(
+        chain=args.chain, pool=args.pool, out=args.out
+    )
+    cmd_reconstruct(args_from_ingest)
+    args.max_positions = args.max_positions
+    cmd_validate(argparse.Namespace(
+        chain=args.chain, pool=args.pool, out=args.out,
+        max_positions=args.max_positions,
+    ))
+
+
+def build_parser() -> argparse.ArgumentParser:
+    common = argparse.ArgumentParser(add_help=False)
+    common.add_argument("--chain", default="base", choices=sorted(RPCS))
+    common.add_argument("--pool", required=False)
+    common.add_argument("--out", default="data")
+    common.add_argument("--rpc", default=None)
+
+    parser = argparse.ArgumentParser(prog="dex-lp-research")
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    show = sub.add_parser("show-pool", parents=[common])
+    show.set_defaults(func=cmd_show_pool)
+
+    find = sub.add_parser("find-block", parents=[common])
+    find.add_argument("--timestamp", required=True)
+    find.set_defaults(func=cmd_find_block)
+
+    deploy = sub.add_parser("find-deployment", parents=[common])
+    deploy.set_defaults(func=cmd_find_deployment)
+
+    ingest = sub.add_parser("ingest", parents=[common])
+    ingest.add_argument("--from-block", type=int, required=True)
+    ingest.add_argument("--to-block", type=int, default=None)
+    ingest.add_argument("--chunk", type=int, default=DEFAULT_CHUNK)
+    ingest.set_defaults(func=cmd_ingest)
+
+    reconstruct = sub.add_parser("reconstruct", parents=[common])
+    reconstruct.set_defaults(func=cmd_reconstruct)
+
+    validate = sub.add_parser("validate", parents=[common])
+    validate.add_argument("--max-positions", type=int, default=10)
+    validate.set_defaults(func=cmd_validate)
+
+    smoke = sub.add_parser("smoke", parents=[common])
+    smoke.add_argument("--start", required=True)
+    smoke.add_argument("--lookback", type=int, default=200)
+    smoke.add_argument("--blocks", type=int, default=20_000)
+    smoke.add_argument("--chunk", type=int, default=DEFAULT_CHUNK)
+    smoke.add_argument("--max-positions", type=int, default=10)
+    smoke.set_defaults(func=cmd_smoke)
+    return parser
+
+
+def main(argv: list[str] | None = None) -> None:
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    if args.command != "find-block" and not args.pool:
+        parser.error("--pool is required for this command")
+    args.func(args)
+
+
+if __name__ == "__main__":
+    main()

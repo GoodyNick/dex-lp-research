@@ -1,0 +1,27 @@
+[project]
+name = "dex-lp-research"
+version = "0.1.0"
+description = "Pre-registered feasibility study for concentrated-liquidity DEX LP"
+readme = "README.md"
+license = { text = "MIT" }
+authors = [{ name = "Abdorreza Goodarzinick" }]
+requires-python = ">=3.12"
+dependencies = [
+  "requests>=2.32",
+  "pandas>=2.2",
+  "pyarrow>=18",
+  "pycryptodome>=3.21",
+]
+
+[dependency-groups]
+dev = [
+  "pytest>=8",
+]
+
+[tool.uv]
+package = false
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
+addopts = "-q"
