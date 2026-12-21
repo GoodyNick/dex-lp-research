@@ -22,6 +22,8 @@ from pathlib import Path
 import pandas as pd
 
 from .ingest import DEFAULT_CHUNK, ingest_pool, load_events, load_swaps
+from .ingest_parallel import DEFAULT_EVENTS as RPC_DEFAULT_EVENTS
+from .ingest_parallel import ingest_pool_parallel
 from .nfpm import NFPM, ingest_nfpm, load_nfpm
 from .pools import get_pool_meta
 from .rpc import Rpc
@@ -197,6 +199,25 @@ def cmd_ingest_sqd(args) -> None:
     print(json.dumps(meta, indent=2))
 
 
+def cmd_ingest_parallel(args) -> None:
+    events = tuple(
+        name.strip() for name in args.events.split(",") if name.strip()
+    )
+    url = args.rpc or RPCS[args.chain]
+    meta = ingest_pool_parallel(
+        url,
+        args.pool,
+        args.from_block,
+        args.to_block,
+        out_root=args.out,
+        chunk=args.chunk,
+        workers=args.workers,
+        group=args.group,
+        event_names=events,
+    )
+    print(json.dumps(meta, indent=2))
+
+
 def cmd_validate_tokens(args) -> None:
     events_path, _, _ = _paths(args.chain, args.pool, args.out)
     pool_events = load_events(events_path)
@@ -301,6 +322,17 @@ def build_parser() -> argparse.ArgumentParser:
     ingest_sqd_p.add_argument("--batch-rows", type=int, default=50_000)
     ingest_sqd_p.add_argument("--chunk-blocks", type=int, default=100_000)
     ingest_sqd_p.set_defaults(func=cmd_ingest_sqd)
+
+    ingest_parallel_p = sub.add_parser("ingest-parallel", parents=[common])
+    ingest_parallel_p.add_argument("--from-block", type=int, required=True)
+    ingest_parallel_p.add_argument("--to-block", type=int, required=True)
+    ingest_parallel_p.add_argument("--chunk", type=int, default=1_000)
+    ingest_parallel_p.add_argument("--workers", type=int, default=16)
+    ingest_parallel_p.add_argument("--group", type=int, default=100)
+    ingest_parallel_p.add_argument(
+        "--events", default=",".join(RPC_DEFAULT_EVENTS)
+    )
+    ingest_parallel_p.set_defaults(func=cmd_ingest_parallel)
 
     validate_tokens_p = sub.add_parser("validate-tokens", parents=[common])
     validate_tokens_p.add_argument("--max-positions", type=int, default=10)
