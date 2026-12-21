@@ -38,6 +38,12 @@ def _session() -> requests.Session:
     return session
 
 
+def _write_json(path: Path, payload: dict) -> None:
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(json.dumps(payload) + "\n")
+    tmp.replace(path)
+
+
 def _fetch_chunk(
     url: str,
     pool: str,
@@ -88,6 +94,7 @@ def ingest_pool_parallel(
     chunk: int = 1_000,
     workers: int = 16,
     group: int = 100,
+    group_retries: int = 3,
     event_names: tuple[str, ...] = DEFAULT_EVENTS,
 ) -> dict:
     specs = [spec for spec in POOL_EVENT_SPECS if spec.name in event_names]
@@ -106,52 +113,62 @@ def ingest_pool_parallel(
         ):
             last_done = int(progress["last_block"])
 
-    starts = [
-        start
-        for start in range(from_block, to_block + 1, chunk)
-        if start > last_done
-    ]
+    starts = list(range(last_done + 1, to_block + 1, chunk))
     counts: dict[str, int] = {spec.name: 0 for spec in specs}
 
     for offset in range(0, len(starts), group):
         batch = starts[offset : offset + group]
-        buffer: list[dict] = []
-        with ThreadPoolExecutor(max_workers=workers) as pool_exec:
-            futures = [
-                pool_exec.submit(
-                    _fetch_chunk,
-                    url,
-                    pool,
-                    topics,
-                    start,
-                    min(start + chunk - 1, to_block),
-                )
-                for start in batch
-            ]
-            for start, future in zip(batch, futures):
-                logs = future.result()
-                for log in logs:
-                    spec = topic_map.get(log["topics"][0])
-                    if spec is None:
-                        continue
-                    buffer.append(decode_log(log, spec))
-                    counts[spec.name] += 1
-                last_done = min(start + chunk - 1, to_block)
+        end_block = min(batch[-1] + chunk - 1, to_block)
+        group_counts: dict[str, int] = {name: 0 for name in counts}
+
+        for attempt in range(group_retries):
+            buffer: list[dict] = []
+            group_counts = {name: 0 for name in counts}
+            try:
+                with ThreadPoolExecutor(max_workers=workers) as pool_exec:
+                    futures = [
+                        pool_exec.submit(
+                            _fetch_chunk,
+                            url,
+                            pool,
+                            topics,
+                            start,
+                            min(start + chunk - 1, to_block),
+                        )
+                        for start in batch
+                    ]
+                    for start, future in zip(batch, futures):
+                        logs = future.result()
+                        for log in logs:
+                            spec = topic_map.get(log["topics"][0])
+                            if spec is None:
+                                continue
+                            buffer.append(decode_log(log, spec))
+                            group_counts[spec.name] += 1
+                break
+            except Exception:
+                if attempt == group_retries - 1:
+                    raise
+                time.sleep(15.0 * (attempt + 1))
 
         if buffer:
             frame = pd.DataFrame(_stringify(buffer))
-            part = out_dir / f"part_{batch[0]}_{last_done}.parquet"
-            frame.to_parquet(part, index=False)
+            part = out_dir / f"part_{batch[0]}_{end_block}.parquet"
+            tmp = part.with_name(part.name + ".tmp")
+            frame.to_parquet(tmp, index=False)
+            tmp.replace(part)
 
-        progress_path.write_text(
-            json.dumps(
-                {
-                    "from_block": from_block,
-                    "to_block": to_block,
-                    "last_block": last_done,
-                }
-            )
-            + "\n"
+        for name, value in group_counts.items():
+            counts[name] += value
+        last_done = end_block
+
+        _write_json(
+            progress_path,
+            {
+                "from_block": from_block,
+                "to_block": to_block,
+                "last_block": last_done,
+            },
         )
 
     parts = sorted(out_dir.glob("part_*.parquet"))
@@ -168,5 +185,5 @@ def ingest_pool_parallel(
         "event_counts": counts,
         "parts": {str(p.relative_to(out_dir)): _sha256(p) for p in parts},
     }
-    (out_dir / "meta.json").write_text(json.dumps(meta, indent=2) + "\n")
+    _write_json(out_dir / "meta.json", meta)
     return meta

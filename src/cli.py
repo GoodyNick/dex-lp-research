@@ -213,6 +213,7 @@ def cmd_ingest_parallel(args) -> None:
         chunk=args.chunk,
         workers=args.workers,
         group=args.group,
+        group_retries=args.group_retries,
         event_names=events,
     )
     print(json.dumps(meta, indent=2))
@@ -329,6 +330,7 @@ def build_parser() -> argparse.ArgumentParser:
     ingest_parallel_p.add_argument("--chunk", type=int, default=1_000)
     ingest_parallel_p.add_argument("--workers", type=int, default=16)
     ingest_parallel_p.add_argument("--group", type=int, default=100)
+    ingest_parallel_p.add_argument("--group-retries", type=int, default=3)
     ingest_parallel_p.add_argument(
         "--events", default=",".join(RPC_DEFAULT_EVENTS)
     )
