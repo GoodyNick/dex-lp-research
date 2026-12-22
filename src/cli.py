@@ -27,7 +27,7 @@ from .ingest_parallel import ingest_pool_parallel
 from .nfpm import NFPM, ingest_nfpm, load_nfpm
 from .pools import get_pool_meta
 from .rpc import Rpc
-from .snapshot import capture_snapshot, save_snapshot
+from .snapshot import capture_snapshot, load_snapshot, save_snapshot
 from .sqd import DEFAULT_EVENTS, ingest_sqd
 from .state import reconstruct_liquidity, validate_positions, validate_tokens
 
@@ -309,6 +309,144 @@ def cmd_smoke(args) -> None:
     ))
 
 
+def cmd_e00(args) -> None:
+    from .daily import (
+        build_daily_series,
+        pre_window_closes,
+        window_daily_closes,
+    )
+    from .report import break_even_capital, gate_verdict, summarise
+    from .simulate import GasModel, SimConfig, collect_coords, simulate
+
+    rpc = _rpc(args.chain, args.rpc)
+    out_dir = Path(args.out)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    pool = args.pool
+    meta = get_pool_meta(rpc, args.chain, pool)
+    snapshot = load_snapshot(args.data, args.chain, pool, args.from_block)
+
+    entry = rpc.get_block(args.from_block)
+    end = rpc.get_block(args.to_block)
+
+    daily_cache = out_dir / "daily.json"
+    if daily_cache.exists():
+        import json as _json
+
+        doc = _json.loads(daily_cache.read_text())
+        from .daily import DailySeries
+
+        daily = DailySeries(
+            days=[int(day) for day in doc["days"]],
+            closes=[float(p) for p in doc["closes"]],
+        )
+    else:
+        swap_root = Path(args.data) / "e00_swap" / "raw" / args.chain / pool / "rpc"
+        parts = sorted(swap_root.glob("part_*.parquet"))
+        pre = pre_window_closes(
+            rpc, pool, meta, entry["number"], entry["timestamp"], days=args.sigma_days
+        )
+        daily = build_daily_series(pre, window_daily_closes(parts, meta))
+        daily_cache.write_text(
+            json.dumps(
+                {"days": daily.days, "closes": daily.closes}, indent=0
+            )
+            + "\n"
+        )
+
+    coords_cache = out_dir / "coords.json"
+    if coords_cache.exists():
+        coords = {int(t) for t in json.loads(coords_cache.read_text())}
+    else:
+        state_root = Path(args.data) / "e00_state" / "raw" / args.chain / pool / "rpc"
+        coords = collect_coords(sorted(state_root.glob("part_*.parquet")))
+        coords_cache.write_text(json.dumps(sorted(coords)) + "\n")
+
+    swap_parts = sorted(
+        (Path(args.data) / "e00_swap" / "raw" / args.chain / pool / "rpc").glob(
+            "part_*.parquet"
+        )
+    )
+    state_parts = sorted(
+        (Path(args.data) / "e00_state" / "raw" / args.chain / pool / "rpc").glob(
+            "part_*.parquet"
+        )
+    )
+    gas = GasModel.load(args.data, args.chain)
+
+    runs = []
+    for capital in (5_000.0, 50_000.0):
+        for stress in (1.0, 1.5):
+            if capital != 5_000.0 and stress != 1.0:
+                continue
+            config = SimConfig(
+                meta=meta,
+                capital=capital,
+                k=args.k,
+                h_days=args.h_days,
+                cooldown_seconds=int(args.cooldown_hours * 3600),
+                slippage_bps=args.slippage_bps,
+                stress=stress,
+            )
+            print(f"running capital={capital:,.0f} stress={stress} ...", flush=True)
+            result = simulate(
+                config,
+                snapshot,
+                daily,
+                swap_parts,
+                state_parts,
+                coords,
+                gas,
+                entry["timestamp"],
+                end["timestamp"],
+            )
+            label = f"${capital:,.0f} x{stress}"
+            runs.append((label, stress, summarise(result, label)))
+            if stress == 1.0:
+                pd.DataFrame(
+                    {
+                        "day": result.days,
+                        "equity_lp": result.equity_lp,
+                        "equity_hold": result.equity_hold,
+                        "equity_hold_same": result.equity_hold_same,
+                        "price": result.prices,
+                    }
+                ).to_csv(out_dir / f"equity_{int(capital)}.csv", index=False)
+            print(f"  done: {label} excess {runs[-1][2].excess_pp:+.2f} pp", flush=True)
+
+    baseline = next(summary for label, stress, summary in runs if stress == 1.0 and summary.capital == 5_000)
+    stress_summary = next(summary for label, stress, summary in runs if stress == 1.5)
+    capitals = [summary for label, stress, summary in runs if stress == 1.0]
+    gate = gate_verdict(baseline, stress_summary, capitals)
+
+    per_rebalance_cost = (
+        (baseline.gas + baseline.swap_cost) / baseline.rebalances
+        if baseline.rebalances
+        else float("nan")
+    )
+    payload = {
+        "config": {
+            "pool": pool,
+            "chain": args.chain,
+            "fee": meta.fee,
+            "k": args.k,
+            "h_days": args.h_days,
+            "cooldown_hours": args.cooldown_hours,
+            "slippage_bps": args.slippage_bps,
+            "from_block": args.from_block,
+            "to_block": args.to_block,
+            "entry_timestamp": entry["timestamp"],
+            "end_timestamp": end["timestamp"],
+            "entry_price": daily.price_at(entry["timestamp"]),
+        },
+        "results": [summary.__dict__ for _, _, summary in runs],
+        "gate": gate,
+        "break_even_capital": break_even_capital(baseline, per_rebalance_cost),
+    }
+    (out_dir / "e00.json").write_text(json.dumps(payload, indent=2, default=str) + "\n")
+    print(json.dumps(gate, indent=2))
+    print(f"written {out_dir / 'e00.json'}")
+
+
 def build_parser() -> argparse.ArgumentParser:
     common = argparse.ArgumentParser(add_help=False)
     common.add_argument("--chain", default="base", choices=sorted(RPCS))
@@ -381,6 +519,17 @@ def build_parser() -> argparse.ArgumentParser:
     snapshot_p.add_argument("--batch", type=int, default=100)
     snapshot_p.set_defaults(func=cmd_snapshot)
 
+    e00_p = sub.add_parser("e00", parents=[common])
+    e00_p.add_argument("--data", default="data")
+    e00_p.add_argument("--from-block", type=int, required=True)
+    e00_p.add_argument("--to-block", type=int, required=True)
+    e00_p.add_argument("--k", type=float, default=2.0)
+    e00_p.add_argument("--h-days", type=int, default=30)
+    e00_p.add_argument("--cooldown-hours", type=float, default=24.0)
+    e00_p.add_argument("--slippage-bps", type=float, default=0.0)
+    e00_p.add_argument("--sigma-days", type=int, default=30)
+    e00_p.set_defaults(func=cmd_e00)
+
     smoke = sub.add_parser("smoke", parents=[common])
     smoke.add_argument("--start", required=True)
     smoke.add_argument("--lookback", type=int, default=200)
@@ -403,6 +552,7 @@ def main(argv: list[str] | None = None) -> None:
         "validate-tokens",
         "smoke",
         "snapshot",
+        "e00",
     }
     if args.command in pool_required and not args.pool:
         parser.error("--pool is required for this command")

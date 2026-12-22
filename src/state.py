@@ -93,6 +93,30 @@ def tick_to_sqrt(tick: int) -> float:
     return math.sqrt(1.0001**tick)
 
 
+def _step_down(bounds: list[int], lower: int, upper: int, tick: int) -> int | None:
+    """Largest boundary <= tick, considering the position's own edges."""
+    best: int | None = None
+    index = bisect_right(bounds, tick) - 1
+    if index >= 0:
+        best = bounds[index]
+    for edge in (lower, upper):
+        if edge <= tick and (best is None or edge > best):
+            best = edge
+    return best
+
+
+def _step_up(bounds: list[int], lower: int, upper: int, tick: int) -> int | None:
+    """Smallest boundary > tick, considering the position's own edges."""
+    best: int | None = None
+    index = bisect_right(bounds, tick)
+    if index < len(bounds):
+        best = bounds[index]
+    for edge in (lower, upper):
+        if edge > tick and (best is None or edge < best):
+            best = edge
+    return best
+
+
 def _key(row: dict) -> tuple[int, int]:
     return int(row["block_number"]), int(row["log_index"])
 
@@ -151,6 +175,7 @@ def walk_swap_fees(
     zero_for_one: bool,
     decimal_in: int,
     include_position: bool = False,
+    boundaries: list[int] | None = None,
 ) -> float:
     """Fee (human units of the input token) earned by one position in one swap.
 
@@ -159,6 +184,9 @@ def walk_swap_fees(
     position's share is `L_pos / (L_market + L_pos)` when `include_position` is
     true (simulated position), or `L_pos / L_market` for a real position whose
     liquidity is already in the tree.
+
+    `boundaries` lets a caller pass an already-sorted tick list (the simulator
+    does this on every swap, where rebuilding the sorted set would dominate).
     """
     if (
         liquidity <= 0
@@ -172,16 +200,18 @@ def walk_swap_fees(
     if not zero_for_one and post_sqrt <= pre_sqrt:
         return 0.0
 
-    boundaries = sorted(set(state.coords) | {lower, upper})
+    if boundaries is None:
+        bounds = sorted(set(state.coords) | {lower, upper})
+    else:
+        bounds = boundaries
     sqrt_p = float(pre_sqrt)
     sqrt_t = float(post_sqrt)
     tick = int(tick_before)
     segments: list[tuple[int, int, float]] = []
 
-    for _ in range(len(boundaries) + 4):
+    for _ in range(len(bounds) + 4):
         if zero_for_one:
-            index = bisect_right(boundaries, tick) - 1
-            next_tick = boundaries[index] if index >= 0 else None
+            next_tick = _step_down(bounds, lower, upper, tick)
             if next_tick == tick:
                 # The current tick is initialized, so its lower boundary is at
                 # or below the current price. Only skip when the price is
@@ -209,8 +239,7 @@ def walk_swap_fees(
                 break
             tick = next_tick - 1
         else:
-            index = bisect_right(boundaries, tick)
-            next_tick = boundaries[index] if index < len(boundaries) else None
+            next_tick = _step_up(bounds, lower, upper, tick)
             if next_tick is None:
                 sqrt_next, cross = sqrt_t, False
             else:

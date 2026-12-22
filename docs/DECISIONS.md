@@ -229,3 +229,46 @@ from a free bulk source (SQD/subgraph). The point-in-time rule stays.
   `eth_call` at position boundaries. Pick one before any strategy result.
 - Whether to proceed to the strategy simulator after exact fee accrual passes.
   Per `docs/STATUS.md`, no E00 run until the validator passes.
+
+## 2026-12-22 — E00 data path and the σ lookback
+
+Full-window logs were ingested with `ingest-parallel` against Alchemy PAYG. The
+free tier caps `eth_getLogs` at **10 blocks**; PAYG removes the range cap but
+still caps a single call at **10,000 blocks** and rejects 100k on response size.
+Measured throughput oscillated 200–1,200 blocks/s, so both passes were run
+detached and resumable. Public Tenderly (1,000-block cap, 20 TU/s) was not used
+for the final passes. Cost of both passes: cents. This is a recorded, one-off
+exception to invariant 4 (free data only), approved by the owner before use.
+
+**σ lookback.** The ±2σ range needs 30 daily closes *before* entry, which the
+window cannot supply. Ingesting 60 extra days of swaps ran at ~166 blocks/s
+(≈33 h), so instead each pre-window UTC day's close is read directly: find the
+block at that day's end, then take the last `Swap` in the preceding 40 blocks.
+That is still point-in-time — each close is at or before that day's end — and it
+costs ~90 calls instead of ~2.6M blocks.
+
+## 2026-12-22 — E00 result: NO (+4.21 pp), and it is not robust
+
+Baseline as pre-registered: Base WETH/USDC 0.05%, ±2σ trailing-30d, boundary
+rebalance + 24 h, fees uncompounded, $5,000 and $50,000.
+
+$5,000: fees **+$1,053.16**, IL **−$840.39**, gas **−$0.04**, rebalance swap
+**−$2.19**, excess **+$210.55 = +4.21 pp**. Net LP −22.25% vs HODL −26.46%.
+$50,000: excess **+3.83 pp**. 1.5× costs: **+4.21 pp**. Per-block excess:
+−0.10 / +3.98 / +0.33 pp.
+
+Gate verdict **NO** — +4.21 pp is below the pre-registered +5 pp MAYBE floor.
+Two criteria fail explicitly: excess < +10 pp, and concentration.
+
+**Concentration is the important finding.** With only 2 rebalances, the
+pre-registered "top-5 episodes" metric degenerates to 100% of everything and
+carries no information. The equivalent daily measure (added for diagnosis, not
+as a gate change) is worse: the **top 5 days account for 165% of the total
+excess**, i.e. the other 360 days are net negative. All five are high-volatility
+days (|daily log return| 3–12%). Remove the five best days and E00 is a loss.
+The 90% block-bootstrap CI is **−9.6 to +16.2 pp**, which contains zero.
+
+The gate is unchanged and the verdict stands: NO. What this rules out is the
+weak version of the claim ("LP slightly beats HODL on this pool"); what it does
+not rule out is a conditional effect on volatility days, which would need its own
+pre-registered experiment (E10) rather than a reinterpretation of E00.

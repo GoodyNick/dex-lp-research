@@ -88,6 +88,37 @@ cap but keeps a 10,000-block max range. Best measured config: `--chunk 1000
 oscillated 200–1,200 blocks/s. `ingest-parallel` is resumable: atomic parts and
 `progress.json`, gap-free resume at any chunk size, 3 group retries.
 
+## E00 result (2026-12-22) — verdict **NO**
+
+Pre-registered baseline: 0.05% pool, ±2σ trailing-30d, boundary rebalance + 24 h
+cooldown, fees uncompounded. Window 39,138,126 → 67,056,126 (365.5 days).
+Entry σ was 3.62%/day → ±39.6% range. WETH fell 3,040 → 1,431 over the window.
+
+| line | $5,000 | $50,000 |
+|---|---|---|
+| gross fee income | **+$1,053.16** | **+$10,445.24** |
+| impermanent loss | **−$840.39** | **−$8,455.46** |
+| gas | −$0.04 | −$0.04 |
+| rebalance swap cost | −$2.19 | −$74.55 |
+| **excess over HODL** | **+$210.55 (+4.21 pp)** | **+$1,915.20 (+3.83 pp)** |
+| net LP | −22.25% | −22.63% |
+| HODL (50/50 at entry) | −26.46% | −26.46% |
+
+Diagnostics: 2 rebalances, 100% time in range, gross fee APR 21.1%, max drawdown
+−30.3% (HODL −31.7%), break-even capital **$10.56**, 1.5× costs give +4.21 pp,
+90% block-bootstrap CI **−9.6 to +16.2 pp**.
+
+Per-block excess: **−0.10 / +3.98 / +0.33 pp** — positive in 2 of 3.
+
+**Gate: NO.** +4.21 pp is below the +5 pp MAYBE floor, and concentration fails:
+the pre-registered top-5 *episode* metric degenerates at 2 rebalances (100% by
+construction), and the daily equivalent is 165% — the five best days carry more
+than the whole excess, so the remaining 360 days are net negative.
+
+The result is not that LP loses; it is that the excess is a volatility-day
+effect too small and too concentrated to clear the bar. `docs/DECISIONS.md`
+records why the gate was not moved.
+
 ## Next session brief (paste this)
 
 > Work in `~/Dev/dex-lp-research`. Read `AGENTS.md`, `docs/STATUS.md`,
