@@ -310,141 +310,94 @@ def cmd_smoke(args) -> None:
 
 
 def cmd_e00(args) -> None:
-    from .daily import (
-        build_daily_series,
-        pre_window_closes,
-        window_daily_closes,
+    from .pipeline import Request, prepare, run
+
+    rpc = _rpc(args.chain, args.rpc)
+    request = Request(
+        rpc=rpc,
+        chain=args.chain,
+        pool=args.pool,
+        from_block=args.from_block,
+        to_block=args.to_block,
+        out_dir=Path(args.out),
+        data_root=Path(args.data),
+        k=args.k,
+        h_days=args.h_days,
+        cooldown_hours=args.cooldown_hours,
+        slippage_bps=args.slippage_bps,
+        sigma_days=args.sigma_days,
+        swap_dir=Path(args.data) / "e00_swap",
+        state_dir=Path(args.data) / "e00_state",
     )
-    from .report import break_even_capital, gate_verdict, summarise
-    from .simulate import GasModel, SimConfig, collect_coords, simulate
+    context = prepare(request)
+    payload = run(request, context)
+    print(json.dumps(payload["gate"], indent=2))
+    print(f"written {request.out_dir / 'e00.json'}")
+
+
+def cmd_report(args) -> None:
+    """Client-facing report: ingest if needed, simulate, gate, render a PDF."""
+    from .ingest_parallel import ingest_pool_parallel
+    from .pipeline import Request, prepare, run
+    from .plot import make_chart
+    from .onepager import build as build_pdf
 
     rpc = _rpc(args.chain, args.rpc)
     out_dir = Path(args.out)
     out_dir.mkdir(parents=True, exist_ok=True)
-    pool = args.pool
-    meta = get_pool_meta(rpc, args.chain, pool)
-    snapshot = load_snapshot(args.data, args.chain, pool, args.from_block)
-
-    entry = rpc.get_block(args.from_block)
-    end = rpc.get_block(args.to_block)
-
-    daily_cache = out_dir / "daily.json"
-    if daily_cache.exists():
-        import json as _json
-
-        doc = _json.loads(daily_cache.read_text())
-        from .daily import DailySeries
-
-        daily = DailySeries(
-            days=[int(day) for day in doc["days"]],
-            closes=[float(p) for p in doc["closes"]],
-        )
-    else:
-        swap_root = Path(args.data) / "e00_swap" / "raw" / args.chain / pool / "rpc"
-        parts = sorted(swap_root.glob("part_*.parquet"))
-        pre = pre_window_closes(
-            rpc, pool, meta, entry["number"], entry["timestamp"], days=args.sigma_days
-        )
-        daily = build_daily_series(pre, window_daily_closes(parts, meta))
-        daily_cache.write_text(
-            json.dumps(
-                {"days": daily.days, "closes": daily.closes}, indent=0
-            )
-            + "\n"
-        )
-
-    coords_cache = out_dir / "coords.json"
-    if coords_cache.exists():
-        coords = {int(t) for t in json.loads(coords_cache.read_text())}
-    else:
-        state_root = Path(args.data) / "e00_state" / "raw" / args.chain / pool / "rpc"
-        coords = collect_coords(sorted(state_root.glob("part_*.parquet")))
-        coords_cache.write_text(json.dumps(sorted(coords)) + "\n")
-
-    swap_parts = sorted(
-        (Path(args.data) / "e00_swap" / "raw" / args.chain / pool / "rpc").glob(
-            "part_*.parquet"
-        )
+    request = Request(
+        rpc=rpc,
+        chain=args.chain,
+        pool=args.pool,
+        from_block=args.from_block,
+        to_block=args.to_block,
+        out_dir=out_dir,
+        data_root=Path(args.data),
+        k=args.k,
+        h_days=args.h_days,
+        cooldown_hours=args.cooldown_hours,
+        slippage_bps=args.slippage_bps,
+        sigma_days=args.sigma_days,
     )
-    state_parts = sorted(
-        (Path(args.data) / "e00_state" / "raw" / args.chain / pool / "rpc").glob(
-            "part_*.parquet"
-        )
-    )
-    gas = GasModel.load(args.data, args.chain)
 
-    runs = []
-    for capital in (5_000.0, 50_000.0):
-        for stress in (1.0, 1.5):
-            if capital != 5_000.0 and stress != 1.0:
-                continue
-            config = SimConfig(
-                meta=meta,
-                capital=capital,
-                k=args.k,
-                h_days=args.h_days,
-                cooldown_seconds=int(args.cooldown_hours * 3600),
-                slippage_bps=args.slippage_bps,
-                stress=stress,
+    if args.ingest:
+        url = args.rpc or RPCS[args.chain]
+        for kind, events in (
+            ("swap", ("Swap",)),
+            ("state", ("Mint", "Burn", "Flash", "Collect", "Initialize")),
+        ):
+            print(f"ensuring {kind} logs ...", flush=True)
+            ingest_pool_parallel(
+                url,
+                args.pool,
+                args.from_block,
+                args.to_block,
+                out_root=str(Path(args.data) / "ingest" / kind),
+                chunk=args.chunk,
+                workers=args.workers,
+                group=args.group,
+                group_retries=3,
+                event_names=events,
             )
-            print(f"running capital={capital:,.0f} stress={stress} ...", flush=True)
-            result = simulate(
-                config,
-                snapshot,
-                daily,
-                swap_parts,
-                state_parts,
-                coords,
-                gas,
-                entry["timestamp"],
-                end["timestamp"],
-            )
-            label = f"${capital:,.0f} x{stress}"
-            runs.append((label, stress, summarise(result, label)))
-            if stress == 1.0:
-                pd.DataFrame(
-                    {
-                        "day": result.days,
-                        "equity_lp": result.equity_lp,
-                        "equity_hold": result.equity_hold,
-                        "equity_hold_same": result.equity_hold_same,
-                        "price": result.prices,
-                    }
-                ).to_csv(out_dir / f"equity_{int(capital)}.csv", index=False)
-            print(f"  done: {label} excess {runs[-1][2].excess_pp:+.2f} pp", flush=True)
 
-    baseline = next(summary for label, stress, summary in runs if stress == 1.0 and summary.capital == 5_000)
-    stress_summary = next(summary for label, stress, summary in runs if stress == 1.5)
-    capitals = [summary for label, stress, summary in runs if stress == 1.0]
-    gate = gate_verdict(baseline, stress_summary, capitals)
+    context = prepare(request)
+    payload = run(request, context)
 
-    per_rebalance_cost = (
-        (baseline.gas + baseline.swap_cost) / baseline.rebalances
-        if baseline.rebalances
-        else float("nan")
+    capital = int(request.capitals[0])
+    chart = make_chart(
+        run_dir=str(out_dir),
+        capital=capital,
+        out_path=str(out_dir / "net_vs_hodl.png"),
     )
-    payload = {
-        "config": {
-            "pool": pool,
-            "chain": args.chain,
-            "fee": meta.fee,
-            "k": args.k,
-            "h_days": args.h_days,
-            "cooldown_hours": args.cooldown_hours,
-            "slippage_bps": args.slippage_bps,
-            "from_block": args.from_block,
-            "to_block": args.to_block,
-            "entry_timestamp": entry["timestamp"],
-            "end_timestamp": end["timestamp"],
-            "entry_price": daily.price_at(entry["timestamp"]),
-        },
-        "results": [summary.__dict__ for _, _, summary in runs],
-        "gate": gate,
-        "break_even_capital": break_even_capital(baseline, per_rebalance_cost),
-    }
-    (out_dir / "e00.json").write_text(json.dumps(payload, indent=2, default=str) + "\n")
-    print(json.dumps(gate, indent=2))
+    pdf = build_pdf(
+        run_dir=str(out_dir),
+        chart=str(chart),
+        out_path=str(out_dir / f"report_{args.pool[:10]}.pdf"),
+        client=args.client,
+    )
+    print(json.dumps(payload["gate"], indent=2))
     print(f"written {out_dir / 'e00.json'}")
+    print(f"written {pdf}")
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -530,6 +483,24 @@ def build_parser() -> argparse.ArgumentParser:
     e00_p.add_argument("--sigma-days", type=int, default=30)
     e00_p.set_defaults(func=cmd_e00)
 
+    report_p = sub.add_parser("report", parents=[common])
+    report_p.add_argument("--data", default="data")
+    report_p.add_argument("--from-block", type=int, required=True)
+    report_p.add_argument("--to-block", type=int, required=True)
+    report_p.add_argument("--k", type=float, default=2.0)
+    report_p.add_argument("--h-days", type=int, default=30)
+    report_p.add_argument("--cooldown-hours", type=float, default=24.0)
+    report_p.add_argument("--slippage-bps", type=float, default=0.0)
+    report_p.add_argument("--sigma-days", type=int, default=30)
+    report_p.add_argument("--client", default=None)
+    report_p.add_argument(
+        "--ingest", action="store_true", help="fetch missing logs for the window"
+    )
+    report_p.add_argument("--chunk", type=int, default=10_000)
+    report_p.add_argument("--workers", type=int, default=4)
+    report_p.add_argument("--group", type=int, default=10)
+    report_p.set_defaults(func=cmd_report)
+
     smoke = sub.add_parser("smoke", parents=[common])
     smoke.add_argument("--start", required=True)
     smoke.add_argument("--lookback", type=int, default=200)
@@ -553,6 +524,7 @@ def main(argv: list[str] | None = None) -> None:
         "smoke",
         "snapshot",
         "e00",
+        "report",
     }
     if args.command in pool_required and not args.pool:
         parser.error("--pool is required for this command")

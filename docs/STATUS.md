@@ -119,6 +119,19 @@ The result is not that LP loses; it is that the excess is a volatility-day
 effect too small and too concentrated to clear the bar. `docs/DECISIONS.md`
 records why the gate was not moved.
 
+## Client path (2026-12-22)
+
+`src/pipeline.py` is now the single path from logs to gate, and both `e00` and
+`report` are thin wrappers over it. `report` adds: `--ingest` (fetch missing logs
+for any pool, resumable), `--client`, and it renders the one-pager PDF and chart
+from the run artefacts.
+
+Verified two ways: re-running E00 through the new pipeline reproduces all three
+runs **bit-for-bit** (excess +4.210944 / +4.210513 / +3.830394 pp, gate NO), and
+a report on a second pool with a fresh ingest produced a one-page PDF, JSON,
+chart and equity CSVs. Logs are cached per pool under `data/ingest/{swap,state}`,
+so a second configuration on the same pool costs simulation only (~3 min).
+
 ## Next session brief (paste this)
 
 > Work in `~/Dev/dex-lp-research`. Read `AGENTS.md`, `docs/STATUS.md`,

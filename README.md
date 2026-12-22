@@ -9,6 +9,9 @@ Short answer, for the one configuration that was fixed before any computation:
 
 ![E00: net LP vs HODL](docs/e00_net_vs_hodl.png)
 
+[One-page PDF summary](docs/E00_onepager.pdf) · [Thread write-up](docs/THREAD.md) ·
+[How the arithmetic is checked](#why-the-arithmetic-is-credible)
+
 Research repository, not a trading system. No wallet, no signing, no live
 component. Read-only public RPC.
 
@@ -109,6 +112,23 @@ POOL=0xd0b53d9277642d899df5c87a3966a349a798f224
 `data/` is gitignored; the run artefacts are `data/e00_run/e00.json`,
 `equity_5000.csv`, `equity_50000.csv`.
 
+## Run it on any pool
+
+The same pipeline works on any Uniswap v3 pool. `report` fetches what it needs
+(resumable), simulates, applies the gate, and renders the PDF:
+
+```bash
+.venv/bin/python -m src.cli report --chain base \
+  --pool 0x6c561b446416e1a00e8e93e221854d6ea4171372 \
+  --from-block 39138126 --to-block 67056126 \
+  --k 2 --client "Example DAO" --ingest --out data/report_030
+```
+
+Outputs: `e00.json` (decomposition, gate, bootstrap CI), `equity_*.csv`,
+`net_vs_hodl.png`, and `report_<pool>.pdf`. Logs land in
+`data/ingest/{swap,state}/` and are reused on every later run, so a second
+configuration on the same pool is simulation-only (about 3 minutes).
+
 ## Method invariants
 
 - **Full subtraction.** Fees, IL, gas and swap cost are separate lines, then net,
@@ -147,7 +167,9 @@ POOL=0xd0b53d9277642d899df5c87a3966a349a798f224
 | `src/position.py` | v3 position math and IL |
 | `src/simulate.py` | event-driven simulation, rebalances, gas, swap cost |
 | `src/report.py` | decomposition, drawdown, bootstrap, gate |
+| `src/pipeline.py` | one path from logs to gate for any pool |
 | `docs/` | plan, status, decisions, data contract, experiments |
+| `docs/OFFERS.md` | what the study is sold as, and at what price |
 
 ## Author and license
 

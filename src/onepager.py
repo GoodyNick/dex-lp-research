@@ -33,10 +33,23 @@ def _fmt(value: float, digits: int = 2) -> str:
     return f"{value:,.{digits}f}"
 
 
+def _pp(value: float | None) -> str:
+    if value is None or value != value:  # None or NaN
+        return "n/a"
+    return f"{value:+,.1f} pp"
+
+
+def _pct(value: float | None) -> str:
+    if value is None or value != value:
+        return "n/a"
+    return f"{100 * value:.0f}%"
+
+
 def build(
     run_dir: str = "data/e00_run",
     chart: str = "docs/e00_net_vs_hodl.png",
     out_path: str = "docs/E00_onepager.pdf",
+    client: str | None = None,
 ) -> Path:
     doc_json = json.loads((Path(run_dir) / "e00.json").read_text())
     cfg = doc_json["config"]
@@ -83,7 +96,8 @@ def build(
             f"blocks {cfg['from_block']:,}–{cfg['to_block']:,} · "
             f"{date.fromtimestamp(cfg['entry_timestamp'])} to "
             f"{date.fromtimestamp(cfg['end_timestamp'])} · "
-            "Abdorreza Goodarzinick",
+            "Abdorreza Goodarzinick"
+            + (f" · prepared for {client}" if client else ""),
             small,
         )
     )
@@ -150,25 +164,39 @@ def build(
         story.append(Image(str(chart_path), width=174 * mm, height=174 * mm * 0.563))
     story.append(Spacer(1, 2 * mm))
 
+    story.append(Paragraph("Findings", h2))
+    share = base["top5_day_share"]
+    if share is None:
+        concentration = (
+            "<b>Concentration not measurable</b> on this window: too few days or "
+            "zero total excess, so the five-best-days test has no denominator. "
+            "Treat any positive excess here as unverified."
+        )
+    else:
+        concentration = (
+            "<b>Not durable.</b> The five best days carry "
+            f"{_pct(share)} of the total excess, so the rest of the window is net "
+            f"{'negative' if share > 1 else 'positive'}. "
+            f"The 90% block-bootstrap CI on daily excess is {_pp(base['ci_low'])} to "
+            f"{_pp(base['ci_high'])} and "
+            f"{'contains' if (base['ci_low'] < 0 < base['ci_high']) else 'excludes'} zero."
+        )
     findings = [
         "<b>The decomposition is the result.</b> Fees were real — "
         f"{base['fee_apr']:.1f}% gross APR on capital — and impermanent loss consumed "
-        f"{100 * base['il'] / base['fees']:.0f}% of them. Gas is irrelevant on Base "
-        f"(${base['gas']:.2f}/year); the swap cost is ${base['swap_cost']:.2f} on "
-        f"{base['rebalances']} rebalances. Only fees and IL matter.",
-        "<b>Not durable.</b> The five best days carry "
-        f"{100 * base['top5_day_share']:.0f}% of the total excess, so the remaining "
-        "360 days are net negative. The 90% block-bootstrap CI on daily excess is "
-        f"{base['ci_low']:+.1f} to {base['ci_high']:+.1f} pp and contains zero.",
-        "<b>Positive in 2 of 3 four-month blocks</b> "
-        f"({', '.join(f'{b:+.2f}' for b in (block['excess_pp'] for block in base['blocks']))} pp), "
-        "and still positive at 1.5× costs "
-        f"({stress['excess_pp']:+.2f} pp) — but below the +5 pp floor.",
+        f"{100 * base['il'] / base['fees'] if base['fees'] else 0:.0f}% of them. Gas is "
+        f"irrelevant on Base (${base['gas']:.2f}/period); the swap cost is "
+        f"${base['swap_cost']:.2f} on {base['rebalances']} rebalances. Only fees and "
+        "IL matter.",
+        concentration,
+        "<b>Block results</b> "
+        f"({', '.join(f'{block:+.2f}' for block in (b['excess_pp'] for b in base['blocks']))} pp)"
+        ", and still positive at 1.5× costs "
+        f"({stress['excess_pp']:+.2f} pp).",
         "<b>Break-even capital</b> where gas and swap cost equal fee income: "
-        f"${doc_json['break_even_capital']:.2f}. Cost is not the obstacle; "
+        f"${doc_json['break_even_capital']:,.2f}. Cost is not the obstacle; "
         "divergence loss is.",
     ]
-    story.append(Paragraph("Findings", h2))
     for item in findings:
         story.append(Paragraph(f"• {item}", body))
 
