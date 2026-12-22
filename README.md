@@ -1,11 +1,16 @@
 # DEX LP Research
 
-A pre-registered feasibility study for concentrated-liquidity LP on Uniswap v3:
-**does net LP return beat simply holding the same two tokens, after fee income,
-impermanent loss, gas and rebalance costs?**
+**Measuring what a liquidity position actually returns after fees, impermanent
+loss, gas and rebalance cost — then comparing it with simply holding the tokens.**
 
-Short answer, for the one configuration that was fixed before any computation:
-**no — +4.21 percentage points, which fails the pre-registered gate.**
+A year-long test on Base WETH/USDC 0.05%, with the pass/fail gate written down
+before the run, came out at **+4.21 pp over HODL and failed that gate**. The
+engine behind it is general: any Uniswap v3 pool, any window, any range rule,
+reproducible from a commit.
+
+It is used for three jobs: auditing a claimed LP return, modelling a proposed
+position before a treasury commits capital, and attributing an incentive
+program's spend to net return rather than to impermanent loss.
 
 ![E00: net LP vs HODL](docs/e00_net_vs_hodl.png)
 
@@ -46,6 +51,42 @@ What fails is not "LP is unprofitable" but the unconditional claim that an LP
 position beats holding the same tokens. The fee income is real (21% gross APR);
 it is offset by impermanent loss in a trending year, and what survives is a
 volatility-day effect too small and too concentrated to clear the bar.
+
+## Where this sits
+
+The aggregate finding is **confirmatory, not novel**. Nobody should buy the
+sentence "LP fees can lose to divergence"; three independent bodies of work
+already say it:
+
+| Work | Scope | What it establishes |
+|---|---|---|
+| [Bitquery, Oct 2026](https://www.bitquery.io/investigations/uniswap-v3-lp-returns) | 8 busiest Ethereum v3 pools, 12 months | LPs collected $41.6M in fees and still finished $20.4M behind holding |
+| [Fee APR ranks liquidity pools backwards, Oct 2026](https://www.researchsquare.com/article/rs-11118453/v1) | 62 v3 pools on 3 chains, 37 weeks | once loss-versus-rebalancing is netted out, fee APR orders pools close to the reverse of net profitability |
+| [Revert Finance](https://docs.revert.finance/revert/position-analytics/how-revert-measures-performance) | live, per position | what *your existing position* did versus HOLD, including divergence PnL |
+
+What this repository adds is different in kind, not in insight:
+
+1. **A counterfactual, not a post-mortem.** The question is what a *proposed*
+   rule — this range, this rebalance trigger, this capital — would have returned
+   over a fixed window, not what someone's existing position happened to do.
+2. **A gate committed before the run.** `docs/DECISIONS.md` fixes the pass/fail
+   criteria, and the verdict is reported against them even when the margin is
+   one percentage point.
+3. **Arithmetic checked against the chain.** Fee accrual reproduces 12 of 12 real
+   positions' on-chain `Collect` amounts within 0.5%; the entry tick state is
+   read from archive `eth_call` and satisfies an exact liquidity identity.
+4. **Reproducibility per pool.** One command takes a pool address and a window to
+   a decomposition and a PDF, from a pinned commit. That is what an audit of
+   somebody else's claim requires, and what a live dashboard cannot provide.
+
+## What this is not
+
+- **Not a dashboard.** Revert does live position analytics better and for free.
+  This is slower, wider and defensible: a written decomposition with a gate.
+- **Not a prediction.** No forecast, no signal, no claim about next year.
+- **Not a panel study.** One pool and one rule at a time, so the result can be
+  attributed rather than averaged.
+- **Not investment advice.**
 
 ## Why the arithmetic is credible
 
@@ -89,7 +130,7 @@ Requires Python ≥ 3.12 and [`uv`](https://docs.astral.sh/uv/).
 
 ```bash
 uv sync
-.venv/bin/python -m pytest        # 39 tests
+.venv/bin/python -m pytest        # 43 tests
 
 POOL=0xd0b53d9277642d899df5c87a3966a349a798f224
 

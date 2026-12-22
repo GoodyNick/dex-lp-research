@@ -1,9 +1,9 @@
 # Status
 
 **Last updated:** 2026-12-22
-**Phase:** Phase A accepted. E00 data complete for the 0.05% pool: full-window
-Swap and state logs ingested gap-free, and the window-start tick snapshot captured
-from archive `eth_call`. Simulator next.
+**Phase:** E00 complete — verdict **NO** (+4.21 pp, below the +5 pp floor). Phase A
+accepted. The engine is parameterised: `report` runs the same pipeline on any
+Uniswap v3 pool and renders the PDF.
 
 ## The task for this phase
 

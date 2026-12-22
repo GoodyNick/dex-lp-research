@@ -73,11 +73,11 @@ flowchart TD
         direction TB
         S1["tick liquidity over time"]
         S2["position in / out of range"]
-        S3["⚠ fee accrual — currently 2/5, not accepted"]
+        S3["fee accrual — 12/12 real positions within 0.5%"]
         S1 --> S2 --> S3
     end
 
-    subgraph LOGIC["3 · LOGIC — count money honestly (planned)"]
+    subgraph LOGIC["3 · LOGIC — count money honestly (built)"]
         direction TB
         L1["Fees − IL − Gas − Rebalance = Net"]
         L2["Net vs HODL benchmark"]

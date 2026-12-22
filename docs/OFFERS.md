@@ -9,23 +9,36 @@ holding.** No yield is quoted without that subtraction.
 
 ---
 
-## 1. Single-pool net-return report — $250–500
+## 0. What this is not
 
-**Who buys it:** an LP with more than ~$100k in one pool; a small DAO treasury
-holding an LP position; anyone who has ever wondered why their fee APR did not
-show up in their balance.
+Revert Finance already gives every connected wallet per-position PnL versus HOLD,
+divergence PnL, and a backtester, free. Bitquery published the panel result in
+October 2026, and there is a peer-reviewed-style paper showing fee APR ranks
+pools close to backwards. Do not sell any of those three things.
 
-**Scope:** one pool, one 12-month window, one configuration (range width,
-rebalance rule, capital). One revision of the configuration is included.
+Sell what none of them do: **a counterfactual with a gate, for a specific pool
+and rule, in a document that can be cited in a governance vote or used to check
+someone else's claim.**
+
+---
+
+## 1. Pre-commitment study for one pool — $250–500
+
+**Who buys it:** a DAO or treasury about to deploy liquidity; a protocol choosing
+a range or rebalance rule; an LP deciding between two strategies before committing.
+
+**Scope:** one pool, one 12-month window, one proposed configuration (range
+width, rebalance rule, capital), with the pass/fail gate agreed in writing
+**before** the run. One revision included.
 
 **Deliverable:** the one-page PDF (`docs/E00_onepager.pdf` is the template), the
 JSON with every intermediate number, the equity CSV, and the script commit used.
 
 **Turnaround:** 48 hours, of which 4–10 hours is log ingestion.
 
-**Client must provide:** pool address, chain, and the window they care about. If
-they have a specific range or capital, that too; otherwise the baseline
-configuration is used and labelled as such.
+**Client must provide:** pool address, chain, window, and the rule they are
+considering. If they have no rule, the baseline configuration is used and
+labelled as such.
 
 **Not included:** advice on what to do with the result. This is measurement.
 
