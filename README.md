@@ -2,136 +2,152 @@
 
 A pre-registered feasibility study for concentrated-liquidity LP on Uniswap v3:
 **does net LP return beat simply holding the same two tokens, after fee income,
-impermanent loss, gas, and rebalance costs?**
+impermanent loss, gas and rebalance costs?**
 
-This is a research repository, not a trading system. No wallet, no signing, no
-live component. Read-only public RPC only.
+Short answer, for the one configuration that was fixed before any computation:
+**no — +4.21 percentage points, which fails the pre-registered gate.**
 
-**Status (2026-12-20):** Phase A is accepted. Exact fee accrual passes **12/12**
-real positions at 0.5% on a 200k-block snapshot (1,520 swaps, 0 liquidity
-mismatches). E00 and the 12-month study snapshot are next. **No PnL figure or
-chart yet.** Details in [`docs/STATUS.md`](docs/STATUS.md).
+![E00: net LP vs HODL](docs/e00_net_vs_hodl.png)
 
-New here? [`docs/PROJECT_MAP.md`](docs/PROJECT_MAP.md) is the one-page visual map.
+Research repository, not a trading system. No wallet, no signing, no live
+component. Read-only public RPC.
 
 ---
 
-## The question
+## The result
 
-Most LP claims quote a fee APR and stop. The honest comparison is:
+Baseline `E00`, fixed on 2026-12-07 and never moved: Base WETH/USDC **0.05%**,
+range ±2σ of trailing-30-day volatility, rebalance on range exit with a 24-hour
+cooldown, fees collected and **not** compounded. Window 2025-12-07 →
+2026-12-07, blocks 39,138,126 → 67,056,126. WETH fell 3,040 → 1,431 (−53%).
 
-```text
-net LP return = fee income − impermanent loss − gas − rebalance swap cost
-benchmark     = holding the same initial basket, untouched
-excess        = net LP return − benchmark return
-```
+| line | $5,000 | $50,000 |
+|---|---|---|
+| gross fee income | **+$1,053.16** | **+$10,445.24** |
+| impermanent loss | **−$840.39** | **−$8,455.46** |
+| gas | −$0.04 | −$0.04 |
+| rebalance swap cost | −$2.19 | −$74.55 |
+| **excess over HODL** | **+$210.55 (+4.21 pp)** | **+$1,915.20 (+3.83 pp)** |
+| net LP | −22.25% | −22.63% |
+| HODL, 50/50 at entry | −26.46% | −26.46% |
 
-An APR alone is not a result. Every figure must be decomposed in that order,
-then compared with holding.
+The decomposition identity is exact: `excess = fees − IL − gas − swap cost`, and
+`net LP = capital + HODL return + excess`. The identity is asserted in the tests.
+
+**Verdict: NO.** +4.21 pp is below the +5 pp floor, and the result is not
+durable. The five best days carry **165%** of the total excess — remove them and
+the year is a loss. The 90% block-bootstrap CI is **−9.6 to +16.2 pp**, which
+contains zero. Per four-month block: −0.10 / +3.98 / +0.33 pp.
+
+What fails is not "LP is unprofitable" but the unconditional claim that an LP
+position beats holding the same tokens. The fee income is real (21% gross APR);
+it is offset by impermanent loss in a trending year, and what survives is a
+volatility-day effect too small and too concentrated to clear the bar.
+
+## Why the arithmetic is credible
+
+- **Point-in-time state.** The pool's tick distribution at the window start
+  (1,909 initialized ticks) was read from archive `eth_call`, not inferred from
+  logs — the pool's `Initialize` predates the window. Self-check: the prefix sum
+  of `liquidityNet` at the entry tick equals `slot0.liquidity` **exactly**
+  (6,202,128,473,200,435,327).
+- **Fee accrual validated against reality.** The tick-walking model reproduces
+  **12 of 12** real positions' on-chain `Collect` amounts within 0.5% on a
+  200k-block snapshot, after fixing a `zeroForOne` boundary bug that had
+  understated token0.
+- **Complete data.** 10,584,910 `Swap` logs and 1,815,147 state events, 280
+  contiguous parts each, no gaps.
+- **Measured gas**, not assumed: medians from real receipts (mint 588,641 ·
+  burn 359,740 · collect 363,376 · swap 140,733 gas units at ~0.006–0.010 gwei).
 
 ## Pre-registered gate
 
-Fixed in [`docs/DECISIONS.md`](docs/DECISIONS.md) **before** any results are
-seen. Evaluated on the baseline configuration `E00` over 2025-12-07 → 2026-12-07,
-at $5k and $50k.
+Fixed in [`docs/DECISIONS.md`](docs/DECISIONS.md) before any results were seen.
 
 | Verdict | Criteria |
 |---|---|
-| **GO** | excess over HODL ≥ +10 pp; positive in ≥2 of 3 four-month blocks; max drawdown ≤ HODL +5 pp; top-5 episodes < 50% of excess; still positive at 1.5× costs |
+| **GO** | excess ≥ +10 pp; positive in ≥2 of 3 four-month blocks; max drawdown ≤ HODL +5 pp; top-5 episodes < 50% of excess; still positive at 1.5× costs |
 | **MAYBE** | +5 to +10 pp, or passes return but fails one robustness check |
 | **NO** | < +5 pp, negative, or fails at both capital levels |
 
+| criterion | E00 |
+|---|---|
+| excess ≥ +10 pp | ✗ (+4.21) |
+| 2 of 3 blocks positive | ✓ (−0.10 / +3.98 / +0.33) |
+| drawdown ≤ HODL +5 pp | ✓ (−30.3% vs −31.7%) |
+| top-5 < 50% of excess | ✗ (165% on days; the episode metric degenerates at 2 rebalances) |
+| positive at 1.5× costs | ✓ (+4.21) |
+
 `pp` is a percentage point, not a relative change.
 
-## Pools
-
-Primary set: Base WETH/USDC at three fee tiers, so the fee tier is the only
-variable. Addresses verified on-chain against the factory.
-
-| Fee tier | Pool | Address |
-|---|---|---|
-| 0.30% | Base WETH/USDC | `0x6c561b446416e1a00e8e93e221854d6ea4171372` |
-| 0.05% (baseline) | Base WETH/USDC | `0xd0b53d9277642d899df5c87a3966a349a798f224` |
-| 0.01% | Base WETH/USDC | `0xb4cb800910b228ed3d0834cf79d697127bbb00e5` |
-
-Held-out, frozen until the gate is fixed: Arbitrum WETH/USDC 0.05% and Base
-WETH/cbBTC.
-
-## Current status
-
-**Built:** JSON-RPC ingestion, Uniswap v3 event decoding, pool metadata and
-factory resolution, point-in-time tick-liquidity reconstruction, Parquet cache
-with manifest, CLI, and tests.
-
-**Verified:** a live run on the 0.05% pool from its deployment block
-**3,620,407** reproduces every `Swap.liquidity` over 100k blocks: **582 swaps,
-0 mismatches**.
-
-**Not accepted:** fee accrual. The provisional per-swap, post-swap-tick share
-passed only 2 of 5 real positions at the 0.5% tolerance. Exact accrual requires
-tick-walking or `feeGrowth` deltas; see
-[`docs/DECISIONS.md`](docs/DECISIONS.md) (2026-12-09) and
-[`docs/DATA_CONTRACT.md`](docs/DATA_CONTRACT.md) §6, §9.
-
-## Quick start
+## Reproduce
 
 Requires Python ≥ 3.12 and [`uv`](https://docs.astral.sh/uv/).
 
 ```bash
 uv sync
-.venv/bin/python -m pytest
+.venv/bin/python -m pytest        # 39 tests
 
 POOL=0xd0b53d9277642d899df5c87a3966a349a798f224
 
-.venv/bin/python -m src.cli show-pool --pool "$POOL"
-.venv/bin/python -m src.cli find-deployment --pool "$POOL"
+# 1. window-start state (archive eth_call: slot0, tickBitmap, ticks)
+.venv/bin/python -m src.cli snapshot --pool $POOL --block 39138126
 
-# ingest a block range, reconstruct liquidity, validate against real LPs
-.venv/bin/python -m src.cli ingest --pool "$POOL" --from-block 3620400 --to-block 3720400
-.venv/bin/python -m src.cli reconstruct --pool "$POOL"
-.venv/bin/python -m src.cli validate --pool "$POOL"
+# 2. window logs, resumable
+.venv/bin/python -m src.cli ingest-parallel --pool $POOL \
+  --from-block 39138126 --to-block 67056126 --events Swap \
+  --chunk 10000 --workers 4 --out data/e00_swap
+.venv/bin/python -m src.cli ingest-parallel --pool $POOL \
+  --from-block 39138126 --to-block 67056126 \
+  --events Mint,Burn,Flash,Collect,Initialize --out data/e00_state
+
+# 3. measured gas, then the simulation and the gate
+.venv/bin/python -m src.cli e00 --pool $POOL \
+  --from-block 39138126 --to-block 67056126 --out data/e00_run
 ```
 
-Use `--rpc <url>` or `BASE_RPC_URL` to point at another free Base endpoint.
-
-## Data sources
-
-Free public data only. Historical logs currently come from the Tenderly Base
-gateway, which serves **1000-block** ranges; `publicnode` requires an archive
-token and `drpc` caps free `eth_getLogs` at 100 blocks. Snapshots are written to
-`data/` (gitignored) with `data/manifest.json` recording block hashes, file
-hashes, RPC provider, and code commit.
+`data/` is gitignored; the run artefacts are `data/e00_run/e00.json`,
+`equity_5000.csv`, `equity_50000.csv`.
 
 ## Method invariants
 
-- **Point-in-time:** state is rebuilt from logs at or before each block; current
-  pool composition is never used to evaluate a past position.
-- **Survivorship:** the pool universe comes from factory creation logs, not
-  today's top lists.
-- **Full subtraction:** fees, IL, gas, and swap cost are reported separately,
-  then net, then HODL.
-- **Pre-registered gate:** fixed before results; never moved afterwards.
-- **One variable per experiment:** fee tier, range width, and rebalance rule are
-  separate experiments.
-- **Log every configuration:** a config not in
-  [`docs/EXPERIMENTS.md`](docs/EXPERIMENTS.md) may not run.
-
-## Repository layout
-
-| Path | Purpose |
-|---|---|
-| `src/` | Phase A ingestion, event decoding, liquidity reconstruction, CLI |
-| `tests/` | unit tests for price math, decoding, liquidity, fee accrual |
-| `docs/` | status, decisions, feasibility plan, data contract, experiments, glossary |
-| `data/` | cached snapshots, gitignored |
+- **Full subtraction.** Fees, IL, gas and swap cost are separate lines, then net,
+  then HODL. An APR alone is not a result.
+- **Point-in-time or nothing.** A past position is never evaluated with current
+  pool composition.
+- **Pre-registered gate.** Written before results; not moved afterwards, including
+  when the result was close to a boundary.
+- **One variable per experiment.** Fee tier, range width, rebalance rule and
+  capital are separate experiments in [`docs/EXPERIMENTS.md`](docs/EXPERIMENTS.md).
+- **Survivorship.** The pool universe comes from factory creation logs, not
+  today's rankings.
 
 ## Limitations
 
-- No result yet. The gate has not been evaluated.
-- Smart-contract, depeg, and exploit risk are not priced into PnL.
-- Free RPC limits constrain how much history can be ingested per run.
-- The fee-accrual method is provisional until tick-walking passes validation.
+- One pool, one year, one market regime: WETH fell 53%, which flatters neither
+  LP nor HODL and stresses both.
+- The three fee tiers share one price path, so they are not independent samples.
+  Held-out pools (Arbitrum 0.05%, Base WETH/cbBTC) are frozen and not yet run.
+- Smart-contract, depeg and exploit risk are stated as qualitative risks, not
+  priced into PnL.
+- Gas medians come from whole transactions and therefore include router overhead;
+  this overstates our cost slightly, which is the conservative direction.
+- Historical logs for the full window were fetched with an Alchemy pay-as-you-go
+  key (one-off, cents) after free endpoints proved rate- or range-limited. This
+  is the only departure from the free-data rule, and it is recorded.
 - Not investment advice.
+
+## Layout
+
+| Path | Purpose |
+|---|---|
+| `src/snapshot.py` | window-start `slot0` / `tickBitmap` / `ticks` capture |
+| `src/ingest_parallel.py` | resumable parallel log ingestion |
+| `src/state.py` | tick-liquidity reconstruction, tick-walk fee accrual |
+| `src/position.py` | v3 position math and IL |
+| `src/simulate.py` | event-driven simulation, rebalances, gas, swap cost |
+| `src/report.py` | decomposition, drawdown, bootstrap, gate |
+| `docs/` | plan, status, decisions, data contract, experiments |
 
 ## Author and license
 
