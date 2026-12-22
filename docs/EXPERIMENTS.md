@@ -20,7 +20,7 @@ Pre-registered on 2026-12-07. Window is 2025-12-07 → 2026-12-07 unless noted.
 
 <!-- E00 is the locked baseline (gate is evaluated on it). Do not renumber. -->
 
-| E00 | Base WETH/USDC 0.05% `0xd0b5…f224` | 500 | 2 | 30d | boundary + 24h | $5k | measured | 2025-12-07..2026-12-07 | — | **done: NO — +4.21 pp (+3.83 pp at $50k)** |
+| E00 | Base WETH/USDC 0.05% `0xd0b5…f224` | 500 | 2 | 30d | boundary + 24h | $5k | measured | 2025-12-07..2026-12-07 | `10b0347` | **done: NO — +4.21 pp (+3.83 pp at $50k)** |
 | E01 | Base WETH/USDC 0.30% `0x6c56…1372` | 3000 | 2 | 30d | boundary + 24h | $5k | measured | same | — | planned |
 | E02 | Base WETH/USDC 0.01% `0xb4cb…00e5` | 100 | 2 | 30d | boundary + 24h | $5k | measured | same | — | planned |
 | E03 | Base WETH/USDC 0.05% `0xd0b5…f224` | 500 | 1 | 30d | boundary + 24h | $5k | measured | same | — | planned |
