@@ -14,8 +14,8 @@ program's spend to net return rather than to impermanent loss.
 
 ![E00: net LP vs HODL](docs/e00_net_vs_hodl.png)
 
-[One-page PDF summary](docs/E00_onepager.pdf) · [Thread write-up](docs/THREAD.md) ·
-[How the arithmetic is checked](#why-the-arithmetic-is-credible)
+[One-page PDF summary](docs/E00_onepager.pdf) · [The raw numbers](examples/e00/e00.json) ·
+[Thread write-up](docs/THREAD.md) · [How the arithmetic is checked](#why-the-arithmetic-is-credible)
 
 Research repository, not a trading system. No wallet, no signing, no live
 component. Read-only public RPC.
@@ -211,6 +211,8 @@ configuration on the same pool is simulation-only (about 3 minutes).
 | `src/pipeline.py` | one path from logs to gate for any pool |
 | `docs/` | plan, status, decisions, data contract, experiments |
 | `docs/OFFERS.md` | what the study is sold as, and at what price |
+| `docs/AUDIT_RUNBOOK.md` | how a client engagement runs, including the red lines |
+| `examples/e00/` | the committed run artefacts behind the table above |
 
 ## Author and license
 

@@ -45,6 +45,24 @@ def _pct(value: float | None) -> str:
     return f"{100 * value:.0f}%"
 
 
+def _provenance_line(doc: dict) -> str:
+    """Reproducibility footer: commit, run date, snapshot block, data fingerprint."""
+    prov = doc.get("provenance") or {}
+    commit = (prov.get("code_commit") or "unknown")[:7]
+    generated = (prov.get("generated_at") or "")[:10] or "unknown"
+    snapshot = prov.get("snapshot_block")
+    digest = prov.get("swap_meta_sha256")
+    parts = prov.get("swap_parts")
+    bits = [f"Run {generated}", f"commit {commit}"]
+    if snapshot:
+        bits.append(f"snapshot block {snapshot:,}")
+    if parts:
+        bits.append(f"{parts} swap parts")
+    if digest:
+        bits.append(f"data sha256 {digest[:12]}")
+    return " · ".join(bits)
+
+
 def build(
     run_dir: str = "data/e00_run",
     chart: str = "docs/e00_net_vs_hodl.png",
@@ -223,6 +241,7 @@ def build(
                     "Repository: github.com/GoodyNick/dex-lp-research",
                     small,
                 ),
+                Paragraph(_provenance_line(doc_json), small),
             ]
         )
     )

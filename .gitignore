@@ -3,6 +3,8 @@ data/
 *.parquet
 *.feather
 *.csv
+# ...except committed example artefacts, which are the evidence for the README
+!examples/**/*.csv
 
 # Python
 .venv/

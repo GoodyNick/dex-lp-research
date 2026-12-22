@@ -1,0 +1,214 @@
+{
+  "config": {
+    "pool": "0xd0b53d9277642d899df5c87a3966a349a798f224",
+    "chain": "base",
+    "fee": 500,
+    "k": 2.0,
+    "h_days": 30,
+    "cooldown_hours": 24.0,
+    "slippage_bps": 0.0,
+    "from_block": 39138126,
+    "to_block": 67056126,
+    "entry_timestamp": 1765065599,
+    "end_timestamp": 1796601600,
+    "entry_price": 3040.1538687732104
+  },
+  "results": [
+    {
+      "label": "$5,000 x1.0",
+      "capital": 5000.0,
+      "fees": 1053.1634332360707,
+      "il": 840.3925100356214,
+      "gas": 0.036261220945782165,
+      "swap_cost": 2.1874643313436226,
+      "net_lp": 3887.578541303245,
+      "hodl": 3677.0313436550846,
+      "excess": 210.54719764815985,
+      "excess_pp": 4.210943952963197,
+      "lp_return_pp": -22.2484291739351,
+      "hodl_return_pp": -26.459373126898306,
+      "drawdown_lp": -30.313028655935447,
+      "drawdown_hold": -31.704873059171245,
+      "rebalances": 2,
+      "time_in_range": 1.0,
+      "fee_apr": 21.063268664721413,
+      "blocks": [
+        {
+          "block": 1,
+          "start": 1764979200,
+          "end": 1775520000,
+          "days": 122,
+          "excess_usd": -4.893672706421967,
+          "excess_pp": -0.09787345412843934,
+          "lp_return_pp": -13.240758201446459,
+          "hold_return_pp": -13.142884747318021
+        },
+        {
+          "block": 2,
+          "start": 1775520000,
+          "end": 1785974400,
+          "days": 121,
+          "excess_usd": 199.09019682210055,
+          "excess_pp": 3.9818039364420112,
+          "lp_return_pp": -1.5926669269875493,
+          "hold_return_pp": -5.5744708634295606
+        },
+        {
+          "block": 3,
+          "start": 1785974400,
+          "end": 1796601600,
+          "days": 122,
+          "excess_usd": 16.351671404093395,
+          "excess_pp": 0.3270334280818679,
+          "lp_return_pp": -7.4149842780458215,
+          "hold_return_pp": -7.74201770612769
+        }
+      ],
+      "ci_low": -9.623513872205711,
+      "ci_high": 16.15064188590255,
+      "top5_share": 1.0000047394200602,
+      "top5_day_share": 1.6467793927373928,
+      "gross_fee_share_of_income": 0.9978929764932498
+    },
+    {
+      "label": "$5,000 x1.5",
+      "capital": 5000.0,
+      "fees": 1053.1631819360405,
+      "il": 840.3939902892203,
+      "gas": 0.054391831418673244,
+      "swap_cost": 2.1891729545579355,
+      "net_lp": 3887.5569705159282,
+      "hodl": 3677.0313436550846,
+      "excess": 210.5256268608436,
+      "excess_pp": 4.2105125372168715,
+      "lp_return_pp": -22.248860589681435,
+      "hodl_return_pp": -26.459373126898306,
+      "drawdown_lp": -30.313267499041295,
+      "drawdown_hold": -31.704873059171245,
+      "rebalances": 2,
+      "time_in_range": 1.0,
+      "fee_apr": 21.06326363872081,
+      "blocks": [
+        {
+          "block": 1,
+          "start": 1764979200,
+          "end": 1775520000,
+          "days": 122,
+          "excess_usd": -4.906407683007274,
+          "excess_pp": -0.09812815366014548,
+          "lp_return_pp": -13.241012900978166,
+          "hold_return_pp": -13.142884747318021
+        },
+        {
+          "block": 2,
+          "start": 1775520000,
+          "end": 1785974400,
+          "days": 121,
+          "excess_usd": 199.0902187497486,
+          "excess_pp": 3.981804374994972,
+          "lp_return_pp": -1.5926664884345882,
+          "hold_return_pp": -5.5744708634295606
+        },
+        {
+          "block": 3,
+          "start": 1785974400,
+          "end": 1796601600,
+          "days": 122,
+          "excess_usd": 16.343312599758974,
+          "excess_pp": 0.3268662519951795,
+          "lp_return_pp": -7.41515145413251,
+          "hold_return_pp": -7.74201770612769
+        }
+      ],
+      "ci_low": -9.624270432432859,
+      "ci_high": 16.150640303306254,
+      "top5_share": 1.0000071098501357,
+      "top5_day_share": 1.6469435061992321,
+      "gross_fee_share_of_income": 0.997874217885242
+    },
+    {
+      "label": "$50,000 x1.0",
+      "capital": 50000.0,
+      "fees": 10445.239987455363,
+      "il": 8455.456661354412,
+      "gas": 0.036261220945782165,
+      "swap_cost": 74.550078353895,
+      "net_lp": 38685.51042307696,
+      "hodl": 36770.313436550845,
+      "excess": 1915.19698652611,
+      "excess_pp": 3.83039397305222,
+      "lp_return_pp": -22.628979153846082,
+      "hodl_return_pp": -26.45937312689831,
+      "drawdown_lp": -30.367643350048844,
+      "drawdown_hold": -31.704873059171256,
+      "rebalances": 2,
+      "time_in_range": 1.0,
+      "fee_apr": 20.890479974910726,
+      "blocks": [
+        {
+          "block": 1,
+          "start": 1764979200,
+          "end": 1775520000,
+          "days": 122,
+          "excess_usd": -77.90210737693269,
+          "excess_pp": -0.15580421475386538,
+          "lp_return_pp": -13.298688962071916,
+          "hold_return_pp": -13.14288474731805
+        },
+        {
+          "block": 2,
+          "start": 1775520000,
+          "end": 1785974400,
+          "days": 121,
+          "excess_usd": 1986.5162866350802,
+          "excess_pp": 3.9730325732701606,
+          "lp_return_pp": -1.601438290159378,
+          "hold_return_pp": -5.574470863429538
+        },
+        {
+          "block": 3,
+          "start": 1785974400,
+          "end": 1796601600,
+          "days": 122,
+          "excess_usd": 6.5838051711034495,
+          "excess_pp": 0.0131676103422069,
+          "lp_return_pp": -7.728850095785485,
+          "hold_return_pp": -7.742017706127692
+        }
+      ],
+      "ci_low": -10.077361988181961,
+      "ci_high": 16.049623430679567,
+      "top5_share": 1.0000005210446485,
+      "top5_day_share": 1.8086468736576364,
+      "gross_fee_share_of_income": 0.9929099267177828
+    }
+  ],
+  "gate": {
+    "verdict": "NO",
+    "excess_pp": 4.210943952963197,
+    "positive_blocks": 2,
+    "drawdown_ok": true,
+    "concentration_ok": false,
+    "concentration": 1.0000047394200602,
+    "stress_positive": true,
+    "stress_excess_pp": 4.2105125372168715,
+    "both_capitals_positive": true,
+    "criteria": {
+      "excess_ge_10pp": false,
+      "two_of_three_blocks": true,
+      "drawdown_within_5pp": true,
+      "top5_below_50pct": false,
+      "positive_at_1_5x_costs": true
+    }
+  },
+  "break_even_capital": 10.55736214395771,
+  "provenance": {
+    "generated_at": "2026-12-22T11:18:40+00:00",
+    "code_commit": "9c954e09a31bc10c2359335c255b6f240dfbf2f1",
+    "snapshot_block": 39138126,
+    "swap_parts": 280,
+    "state_parts": 280,
+    "swap_meta_sha256": "7c110a1e5328f0e5e86b947f805876d6224ccc75903d178af99111b1cbca583b",
+    "state_meta_sha256": "fec27bcc9ce222d88f6f66678c498067e180f7f14153025feb1d2717d20d18dc"
+  }
+}

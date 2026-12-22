@@ -205,9 +205,17 @@ def cmd_ingest_parallel(args) -> None:
         name.strip() for name in args.events.split(",") if name.strip()
     )
     url = args.rpc or RPCS[args.chain]
+    address = args.pool
+    override = None
+    if args.kind == "nfpm":
+        from .events import NFPM_EVENT_SPECS
+
+        override = [spec for spec in NFPM_EVENT_SPECS if spec.name in events]
+        if not address:
+            address = NFPM[args.chain]
     meta = ingest_pool_parallel(
         url,
-        args.pool,
+        address,
         args.from_block,
         args.to_block,
         out_root=args.out,
@@ -216,6 +224,7 @@ def cmd_ingest_parallel(args) -> None:
         group=args.group,
         group_retries=args.group_retries,
         event_names=events,
+        specs_override=override,
     )
     print(json.dumps(meta, indent=2))
 
@@ -400,6 +409,48 @@ def cmd_report(args) -> None:
     print(f"written {pdf}")
 
 
+def cmd_validate_window(args) -> None:
+    """Validate fee accrual on the study window's own data."""
+    from .validate import load_nfpm_events, load_pool_events, validate_window
+
+    rpc = _rpc(args.chain, args.rpc)
+    meta = get_pool_meta(rpc, args.chain, args.pool)
+    swap_root = Path(args.swap_root)
+    state_root = Path(args.state_root)
+    nfpm_root = Path(args.nfpm_root)
+    pool_events = load_pool_events(
+        swap_root, state_root, args.from_block, args.to_block
+    )
+    nfpm_events = load_nfpm_events(nfpm_root, args.from_block, args.to_block)
+    print(
+        f"pool events {len(pool_events):,} · nfpm events {len(nfpm_events):,}",
+        flush=True,
+    )
+    results = validate_window(
+        pool_events,
+        nfpm_events,
+        meta,
+        max_positions=args.max_positions,
+        tolerance=args.tolerance,
+    )
+    payload = {
+        "from_block": args.from_block,
+        "to_block": args.to_block,
+        "positions": len(results),
+        "within_tolerance": sum(1 for item in results if item["ok"]),
+        "tolerance": args.tolerance,
+        "results": results,
+    }
+    if args.json_out:
+        Path(args.json_out).write_text(json.dumps(payload, indent=2) + "\n")
+    print(json.dumps({k: v for k, v in payload.items() if k != "results"}, indent=2))
+    if results:
+        print(
+            f"{payload['within_tolerance']}/{payload['positions']} tokenIds within "
+            f"{args.tolerance:.1%}"
+        )
+
+
 def build_parser() -> argparse.ArgumentParser:
     common = argparse.ArgumentParser(add_help=False)
     common.add_argument("--chain", default="base", choices=sorted(RPCS))
@@ -460,6 +511,12 @@ def build_parser() -> argparse.ArgumentParser:
     ingest_parallel_p.add_argument(
         "--events", default=",".join(RPC_DEFAULT_EVENTS)
     )
+    ingest_parallel_p.add_argument(
+        "--kind",
+        default="pool",
+        choices=("pool", "nfpm"),
+        help="which event set to decode; nfpm uses the position manager's topics",
+    )
     ingest_parallel_p.set_defaults(func=cmd_ingest_parallel)
 
     validate_tokens_p = sub.add_parser("validate-tokens", parents=[common])
@@ -501,6 +558,17 @@ def build_parser() -> argparse.ArgumentParser:
     report_p.add_argument("--group", type=int, default=10)
     report_p.set_defaults(func=cmd_report)
 
+    validate_window_p = sub.add_parser("validate-window", parents=[common])
+    validate_window_p.add_argument("--from-block", type=int, required=True)
+    validate_window_p.add_argument("--to-block", type=int, required=True)
+    validate_window_p.add_argument("--swap-root", default="data/e00_swap")
+    validate_window_p.add_argument("--state-root", default="data/e00_state")
+    validate_window_p.add_argument("--nfpm-root", default="data/e00_nfpm")
+    validate_window_p.add_argument("--max-positions", type=int, default=20)
+    validate_window_p.add_argument("--tolerance", type=float, default=0.005)
+    validate_window_p.add_argument("--json-out", default=None)
+    validate_window_p.set_defaults(func=cmd_validate_window)
+
     smoke = sub.add_parser("smoke", parents=[common])
     smoke.add_argument("--start", required=True)
     smoke.add_argument("--lookback", type=int, default=200)
@@ -525,6 +593,7 @@ def main(argv: list[str] | None = None) -> None:
         "snapshot",
         "e00",
         "report",
+        "validate-window",
     }
     if args.command in pool_required and not args.pool:
         parser.error("--pool is required for this command")

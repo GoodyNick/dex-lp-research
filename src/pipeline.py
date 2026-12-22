@@ -9,8 +9,11 @@ client report can be regenerated from the same artefacts.
 
 from __future__ import annotations
 
+import hashlib
 import json
+import subprocess
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
 from pathlib import Path
 
 import pandas as pd
@@ -82,6 +85,37 @@ class Context:
 
 def parts(root: Path) -> list[Path]:
     return sorted(root.glob("part_*.parquet"))
+
+
+def _git_commit() -> str | None:
+    try:
+        out = subprocess.run(
+            ["git", "rev-parse", "HEAD"], capture_output=True, text=True, timeout=5
+        )
+        return out.stdout.strip() or None
+    except Exception:
+        return None
+
+
+def _sha256(path: Path) -> str | None:
+    if not path.exists():
+        return None
+    digest = hashlib.sha256()
+    digest.update(path.read_bytes())
+    return digest.hexdigest()
+
+
+def provenance(request: "Request", context: "Context") -> dict:
+    """Everything a reader needs to reproduce or refute the numbers."""
+    return {
+        "generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "code_commit": _git_commit(),
+        "snapshot_block": context.snapshot.block,
+        "swap_parts": len(context.swap_parts),
+        "state_parts": len(context.state_parts),
+        "swap_meta_sha256": _sha256(request.swap_root / "meta.json"),
+        "state_meta_sha256": _sha256(request.state_root / "meta.json"),
+    }
 
 
 def ensure_snapshot(
@@ -271,6 +305,7 @@ def run(request: Request, context: Context) -> dict:
         "results": [summary.__dict__ for _, _, summary in runs],
         "gate": gate,
         "break_even_capital": break_even_capital(baseline, per_rebalance),
+        "provenance": provenance(request, context),
     }
     (request.out_dir / "e00.json").write_text(
         json.dumps(payload, indent=2, default=str) + "\n"

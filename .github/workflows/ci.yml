@@ -1,0 +1,27 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.12"
+          enable-cache: true
+
+      # `--frozen` fails if uv.lock is out of date, which is the point: the
+      # environment that produced the E00 result must be the one that is tested.
+      - run: uv sync --frozen
+
+      - run: uv run pytest -q
+
+      - name: Import check (no network, no data)
+        run: uv run python -c "import src.cli, src.pipeline, src.simulate, src.report, src.onepager; print('ok')"

@@ -96,8 +96,13 @@ def ingest_pool_parallel(
     group: int = 100,
     group_retries: int = 3,
     event_names: tuple[str, ...] = DEFAULT_EVENTS,
+    specs_override: list | None = None,
 ) -> dict:
-    specs = [spec for spec in POOL_EVENT_SPECS if spec.name in event_names]
+    specs = (
+        specs_override
+        if specs_override is not None
+        else [spec for spec in POOL_EVENT_SPECS if spec.name in event_names]
+    )
     topic_map = {spec.topic: spec for spec in specs}
     topics = list(topic_map)
     out_dir = Path(out_root) / "raw" / "base" / pool / "rpc"
