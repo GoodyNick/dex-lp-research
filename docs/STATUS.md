@@ -1,8 +1,9 @@
 # Status
 
-**Last updated:** 2026-12-20
-**Phase:** Phase A accepted — 200k-block snapshot, 1,520 swaps / 0 mismatches,
-12/12 tokenIds within 0.5%. E00 next.
+**Last updated:** 2026-12-22
+**Phase:** Phase A accepted. E00 data complete for the 0.05% pool: full-window
+Swap and state logs ingested gap-free, and the window-start tick snapshot captured
+from archive `eth_call`. Simulator next.
 
 ## The task for this phase
 
@@ -60,20 +61,47 @@ run.
 study window. E00 needs the window-start tick state, from archive `eth_call` or a
 free bulk source; the point-in-time rule stays.
 
+## E00 data (2026-12-22)
+
+Window **39,138,126 → 67,056,126** (2025-12-07 → 2026-12-07), Base WETH/USDC
+0.05% (`0xd0b5…f224`), all free endpoints or Alchemy PAYG (one-off, cents).
+
+| Artefact | Kind | Rows | Parts | Status |
+|---|---|---|---|---|
+| `data/e00_swap` | Swap | **10,584,910** | 280 | 100% of window, gap-free |
+| `data/e00_state` | Mint/Burn/Collect/Flash | **1,815,147** | 280 | 100% of window, gap-free |
+| `data/e00_snapshot` | window-start state | 1,909 ticks | — | matches `slot0` |
+
+State mix: 471,476 Mint · 679,296 Burn · 660,471 Collect · 3,904 Flash ·
+**0 Initialize** — the pool was created before the window, which is exactly why
+the start state must come from archive calls, not from logs.
+
+**Snapshot self-check** at block 39,138,126: `tick` −196,124 (≈3,030 USDC/WETH),
+`liquidity` 6,202,128,473,200,435,327, and the prefix sum of `liquidityNet` over
+the 1,909 initialized ticks **equals** `slot0.liquidity` exactly. Point-in-time
+state is therefore trusted, not assumed.
+
+**Ingestion notes.** Public Tenderly allows 1,000-block `eth_getLogs` and
+throttles to bursts; Alchemy free tier caps at **10 blocks**, PAYG removes that
+cap but keeps a 10,000-block max range. Best measured config: `--chunk 1000
+--workers 8` (burst) or `--chunk 10000 --workers 4` (sustained). Throughput
+oscillated 200–1,200 blocks/s. `ingest-parallel` is resumable: atomic parts and
+`progress.json`, gap-free resume at any chunk size, 3 group retries.
+
 ## Next session brief (paste this)
 
 > Work in `~/Dev/dex-lp-research`. Read `AGENTS.md`, `docs/STATUS.md`,
 > `docs/DECISIONS.md`, `docs/DATA_CONTRACT.md`, and the Phase A status.
 >
-> Task: start **E00**. First build the study snapshot for **2025-12-07 →
-> 2026-12-07**. The current 200k cache is Aug 2023. Reconstruct the window-start
-> tick state via archive `eth_call` (`slot0`, `tickBitmap`, `ticks`) at the start
-> block, then ingest the window's pool and NFPM events and replay; or use a free
-> bulk source (SQD/subgraph) for the window events. Do not relax point-in-time.
+> Task: build the **E00 simulator** on the completed window data. Inputs are
+> `data/e00_swap` (10.58M swaps), `data/e00_state` (1.82M state events) and
+> `data/e00_snapshot` (window-start `slot0` + 1,909 initialized ticks) for Base
+> WETH/USDC 0.05%, block 39,138,126 → 67,056,126.
 >
-> Then build the position simulator: $5k and $50k, ±2σ trailing-30-day range,
-> boundary rebalance + 24h cooldown, fees uncompounded, gas and swap cost
-> measured. Run E00 and the pre-registered gate. Do not tune the gate.
+> $5k and $50k, ±2σ trailing-30-day range, boundary rebalance + 24h cooldown,
+> fees uncompounded, gas and swap cost measured. Report fee income, IL, gas and
+> rebalance cost separately, then net, then net vs HODL. Run the pre-registered
+> gate. Do not tune the gate.
 >
 > Free data only; no push.
 

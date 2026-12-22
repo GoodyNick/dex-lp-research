@@ -27,6 +27,7 @@ from .ingest_parallel import ingest_pool_parallel
 from .nfpm import NFPM, ingest_nfpm, load_nfpm
 from .pools import get_pool_meta
 from .rpc import Rpc
+from .snapshot import capture_snapshot, save_snapshot
 from .sqd import DEFAULT_EVENTS, ingest_sqd
 from .state import reconstruct_liquidity, validate_positions, validate_tokens
 
@@ -243,6 +244,40 @@ def cmd_validate_tokens(args) -> None:
         print("\nno eligible tokenIds found")
 
 
+def cmd_snapshot(args) -> None:
+    rpc = _rpc(args.chain, args.rpc)
+    spacing = args.tick_spacing
+    if spacing is None:
+        spacing = get_pool_meta(rpc, args.chain, args.pool).tick_spacing
+    snapshot = capture_snapshot(
+        rpc,
+        args.chain,
+        args.pool,
+        args.block,
+        spacing,
+        batch=args.batch,
+    )
+    meta_path, ticks_path = save_snapshot(snapshot, args.out)
+    print(
+        json.dumps(
+            {
+                "pool": snapshot.pool,
+                "block": snapshot.block,
+                "tick_spacing": snapshot.tick_spacing,
+                "tick": snapshot.tick,
+                "sqrt_price_x96": str(snapshot.sqrt_price_x96),
+                "liquidity": str(snapshot.liquidity),
+                "liquidity_from_ticks": str(snapshot.active_from_ticks()),
+                "liquidity_matches": snapshot.active_from_ticks()
+                == snapshot.liquidity,
+                "initialized_ticks": len(snapshot.ticks),
+                "written": [str(meta_path), str(ticks_path)],
+            },
+            indent=2,
+        )
+    )
+
+
 def cmd_smoke(args) -> None:
     rpc = _rpc(args.chain, args.rpc)
     timestamp = parse_timestamp(args.start)
@@ -340,6 +375,12 @@ def build_parser() -> argparse.ArgumentParser:
     validate_tokens_p.add_argument("--max-positions", type=int, default=10)
     validate_tokens_p.set_defaults(func=cmd_validate_tokens)
 
+    snapshot_p = sub.add_parser("snapshot", parents=[common])
+    snapshot_p.add_argument("--block", type=int, required=True)
+    snapshot_p.add_argument("--tick-spacing", type=int, default=None)
+    snapshot_p.add_argument("--batch", type=int, default=100)
+    snapshot_p.set_defaults(func=cmd_snapshot)
+
     smoke = sub.add_parser("smoke", parents=[common])
     smoke.add_argument("--start", required=True)
     smoke.add_argument("--lookback", type=int, default=200)
@@ -361,6 +402,7 @@ def main(argv: list[str] | None = None) -> None:
         "validate",
         "validate-tokens",
         "smoke",
+        "snapshot",
     }
     if args.command in pool_required and not args.pool:
         parser.error("--pool is required for this command")
