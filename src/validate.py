@@ -24,6 +24,16 @@ def _part_range(path: Path) -> tuple[int, int]:
     return int(start), int(end)
 
 
+def resolve_parts_root(root: Path, chain: str, pool: str) -> Path:
+    """Accept either the `.../rpc` directory or the ingestion root above it."""
+    if list(root.glob("part_*.parquet")):
+        return root
+    nested = root / "raw" / chain / pool / "rpc"
+    if list(nested.glob("part_*.parquet")):
+        return nested
+    raise SystemExit(f"no parts under {root} or {nested}")
+
+
 def load_pool_events(
     swap_root: Path, state_root: Path, from_block: int, to_block: int
 ) -> list[dict]:
@@ -76,13 +86,29 @@ def load_nfpm_events(root: Path, from_block: int, to_block: int) -> list[dict]:
     return rows
 
 
+def snapshot_seed(snapshot) -> list[tuple[int, int]]:
+    """Initial tick deltas from an archive snapshot, as `(tick, liquidityNet)`."""
+    return [
+        (info.tick, info.liquidity_net)
+        for info in snapshot.ticks
+        if info.initialized and info.liquidity_net
+    ]
+
+
 def validate_window(
     pool_events: list[dict],
     nfpm_events: list[dict],
     meta: PoolMeta,
     max_positions: int = 20,
     tolerance: float = 0.005,
+    seed: list[tuple[int, int]] | None = None,
 ) -> list[dict]:
     return validate_tokens(
-        pool_events, nfpm_events, meta, max_positions=max_positions, tolerance=tolerance
+        pool_events,
+        nfpm_events,
+        meta,
+        max_positions=max_positions,
+        tolerance=tolerance,
+        seed=seed or (),
+        require_closed=bool(seed),
     )

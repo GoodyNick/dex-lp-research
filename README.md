@@ -193,6 +193,10 @@ configuration on the same pool is simulation-only (about 3 minutes).
   priced into PnL.
 - Gas medians come from whole transactions and therefore include router overhead;
   this overstates our cost slightly, which is the conservative direction.
+- The 12/12 `Collect` validation runs on a **from-deployment** snapshot, not on the
+  E00 window. An in-window replay is implemented (`validate-window`) but currently
+  reproduces only 1 of 20 positions, with a systematic 4/3 factor that is not yet
+  explained; it is documented in `docs/DECISIONS.md` and **is not claimed**.
 - Historical logs for the full window were fetched with an Alchemy pay-as-you-go
   key (one-off, cents) after free endpoints proved rate- or range-limited. This
   is the only departure from the free-data rule, and it is recorded.

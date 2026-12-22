@@ -56,15 +56,23 @@ class TickState:
     deltas: dict[int, int] = field(default_factory=dict)
 
     @classmethod
-    def build(cls, events: Iterable[dict]) -> "TickState":
+    def build(
+        cls, events: Iterable[dict], seed: Iterable[tuple[int, int]] = ()
+    ) -> "TickState":
         coords: list[int] = []
         for row in events:
             if row["event_type"] in ("Mint", "Burn"):
                 coords.extend(
                     [int(row["tick_lower"]), int(row["tick_upper"])]
                 )
+        seed = list(seed)
+        coords.extend(tick for tick, _ in seed)
         tree = Fenwick(coords)
-        return cls(tree.coords, tree)
+        state = cls(tree.coords, tree)
+        for tick, delta in seed:
+            if delta:
+                state._add(tick, delta)
+        return state
 
     def apply(self, row: dict) -> None:
         event_type = row["event_type"]
@@ -289,14 +297,20 @@ def accrue_position_exact(
     upto: tuple[int, int],
     meta: PoolMeta,
     include_position: bool = False,
+    seed: Iterable[tuple[int, int]] = (),
 ) -> tuple[float, float]:
-    """Fees (human units) earned between two event keys, tick-walked."""
+    """Fees (human units) earned between two event keys, tick-walked.
+
+    `seed` carries the tick liquidity that existed *before* the first event, so a
+    replay that starts mid-history (a window slice) still walks each swap with
+    the correct market liquidity.
+    """
     fee0 = 0.0
     fee1 = 0.0
     if liquidity <= 0:
         return fee0, fee1
 
-    state = TickState.build(events)
+    state = TickState.build(events, seed)
     prev_sqrt: float | None = None
     prev_tick: int | None = None
 
@@ -429,11 +443,17 @@ def validate_tokens(
     meta: PoolMeta,
     max_positions: int = 10,
     tolerance: float = 0.005,
+    seed: Iterable[tuple[int, int]] = (),
+    require_closed: bool = False,
 ) -> list[dict]:
     """Validate real positions per NFPM `tokenId`.
 
     This avoids the `(owner, ticks)` grouping bug: the NFPM owns every NFT, and
     several tokenIds can share the same ticks.
+
+    `max_positions` also caps how many positions are replayed: each replay walks
+    the whole event list, so on a month of real data this must not run over every
+    tokenId in the pool.
     """
     ticks = _match_ticks(pool_events, nfpm_events)
     groups: dict[int, list[dict]] = {}
@@ -443,6 +463,8 @@ def validate_tokens(
 
     results: list[dict] = []
     for token_id, rows in groups.items():
+        if len(results) >= max_positions:
+            break
         rows.sort(key=_key)
         if rows[0]["event_type"] != "IncreaseLiquidity":
             continue
@@ -450,6 +472,21 @@ def validate_tokens(
             continue
         if not any(row["event_type"] == "Collect" for row in rows):
             continue
+
+        # When the replay starts mid-history, only positions opened *and* closed
+        # inside the slice can be reconciled: one that predates it carries fees
+        # the replay never saw, and its Collect would include them.
+        if require_closed:
+            remaining = 0
+            closed = False
+            for row in rows:
+                if row["event_type"] == "IncreaseLiquidity":
+                    remaining += int(row["liquidity"])
+                elif row["event_type"] == "DecreaseLiquidity":
+                    remaining -= int(row["liquidity"])
+                    closed = closed or remaining == 0
+            if remaining != 0 or not closed:
+                continue
 
         lower, upper = ticks[token_id]
         liquidity = 0
@@ -465,7 +502,7 @@ def validate_tokens(
             here = _key(row)
             if event_type == "IncreaseLiquidity":
                 fee0, fee1 = accrue_position_exact(
-                    pool_events, lower, upper, liquidity, cursor, here, meta
+                    pool_events, lower, upper, liquidity, cursor, here, meta, seed=seed
                 )
                 accrued0 += fee0
                 accrued1 += fee1
@@ -473,7 +510,7 @@ def validate_tokens(
                 cursor = here
             elif event_type == "DecreaseLiquidity":
                 fee0, fee1 = accrue_position_exact(
-                    pool_events, lower, upper, liquidity, cursor, here, meta
+                    pool_events, lower, upper, liquidity, cursor, here, meta, seed=seed
                 )
                 accrued0 += fee0
                 accrued1 += fee1
@@ -483,7 +520,7 @@ def validate_tokens(
                 cursor = here
             elif event_type == "Collect":
                 fee0, fee1 = accrue_position_exact(
-                    pool_events, lower, upper, liquidity, cursor, here, meta
+                    pool_events, lower, upper, liquidity, cursor, here, meta, seed=seed
                 )
                 accrued0 += fee0
                 accrued1 += fee1

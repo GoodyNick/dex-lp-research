@@ -272,3 +272,40 @@ The gate is unchanged and the verdict stands: NO. What this rules out is the
 weak version of the claim ("LP slightly beats HODL on this pool"); what it does
 not rule out is a conditional effect on volatility days, which would need its own
 pre-registered experiment (E10) rather than a reinterpretation of E00.
+
+## 2026-12-22 — in-window validation: open issue, not claimed
+
+The 12/12 `Collect` validation is on a **from-deployment** snapshot (Aug 2023):
+the replay starts at `Initialize`, so the tick state is complete by construction.
+E00 reports a 2025-12 window, so the obvious objection is "validate on the period
+you report".
+
+Attempted it. Ingested the NFPM's events for the last 30 days of the window
+(132,625 `IncreaseLiquidity`, 106,885 `DecreaseLiquidity`, 184,538 `Collect`),
+captured an archive snapshot at the slice start (2,003 initialized ticks), and
+added two things the harness needed:
+
+- `TickState.build(events, seed)` and `accrue_position_exact(..., seed=)`, so a
+  replay that starts mid-history walks each swap with the correct market liquidity;
+- a containment filter (`require_closed`), because a position opened before the
+  slice carries fees the replay never saw.
+
+**Result: 1 of 20 positions within 0.5%**, with a systematic ratio of **4/3**
+between computed and claimed fees on every position sampled. That is not noise;
+it is one structural factor. What is already ruled out:
+
+- the reconstructed liquidity is **not** the cause: replaying the slice with the
+  snapshot seed reproduces `Swap.liquidity` on **179,859 swaps with 0 mismatches**;
+- the denominator is not the cause: `include_position=True` moves the result to
+  1.297× claimed, not to 1.0;
+- the position's own liquidity is present in the state at accrual time.
+
+So the factor lives in the fee attribution (crossing/segment split) or in the
+position-to-`Mint` matching, where several NFTs in one transaction can share
+amounts and only one has the right ticks. The 2023 sample had 12 positions; this
+slice has 1,684 matched tokenIds, which makes the matching far more exposed.
+
+**Decision: the in-window number is not published and not claimed.** The README
+says the validation is on a from-deployment snapshot because that is true. Until
+this resolves, `validate-window` is a diagnostic, not evidence, and the first
+client engagement must not quote it.

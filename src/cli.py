@@ -411,13 +411,20 @@ def cmd_report(args) -> None:
 
 def cmd_validate_window(args) -> None:
     """Validate fee accrual on the study window's own data."""
-    from .validate import load_nfpm_events, load_pool_events, validate_window
+    from .validate import (
+        load_nfpm_events,
+        load_pool_events,
+        resolve_parts_root,
+        validate_window,
+    )
 
     rpc = _rpc(args.chain, args.rpc)
     meta = get_pool_meta(rpc, args.chain, args.pool)
-    swap_root = Path(args.swap_root)
-    state_root = Path(args.state_root)
+    swap_root = resolve_parts_root(Path(args.swap_root), args.chain, args.pool)
+    state_root = resolve_parts_root(Path(args.state_root), args.chain, args.pool)
     nfpm_root = Path(args.nfpm_root)
+    if not list(nfpm_root.glob("part_*.parquet")):
+        nfpm_root = resolve_parts_root(nfpm_root, args.chain, NFPM[args.chain])
     pool_events = load_pool_events(
         swap_root, state_root, args.from_block, args.to_block
     )
@@ -426,12 +433,21 @@ def cmd_validate_window(args) -> None:
         f"pool events {len(pool_events):,} · nfpm events {len(nfpm_events):,}",
         flush=True,
     )
+    seed = None
+    if args.snapshot_block:
+        from .snapshot import load_snapshot
+        from .validate import snapshot_seed
+
+        snapshot = load_snapshot(args.data, args.chain, args.pool, args.snapshot_block)
+        seed = snapshot_seed(snapshot)
+        print(f"seeded with {len(seed)} ticks at block {args.snapshot_block:,}", flush=True)
     results = validate_window(
         pool_events,
         nfpm_events,
         meta,
         max_positions=args.max_positions,
         tolerance=args.tolerance,
+        seed=seed,
     )
     payload = {
         "from_block": args.from_block,
@@ -567,6 +583,13 @@ def build_parser() -> argparse.ArgumentParser:
     validate_window_p.add_argument("--max-positions", type=int, default=20)
     validate_window_p.add_argument("--tolerance", type=float, default=0.005)
     validate_window_p.add_argument("--json-out", default=None)
+    validate_window_p.add_argument("--data", default="data")
+    validate_window_p.add_argument(
+        "--snapshot-block",
+        type=int,
+        default=None,
+        help="archive snapshot at the slice start; required for a mid-history replay",
+    )
     validate_window_p.set_defaults(func=cmd_validate_window)
 
     smoke = sub.add_parser("smoke", parents=[common])
