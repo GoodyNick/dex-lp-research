@@ -2,6 +2,7 @@
 
 What is actually for sale, in the order a client buys it. Prices are USDC,
 settled 50% on start and 50% on delivery, or through escrow.
+Contact: <!-- TODO(aram): add email / Telegram / X handle -->
 
 The unit of work is always the same: **rebuild the position point-in-time, then
 report fees, IL, gas and rebalance cost separately, then net, then versus

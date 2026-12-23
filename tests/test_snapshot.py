@@ -70,3 +70,32 @@ def test_snapshot_liquidity_invariant():
 def test_ticks_from_words_bitmap_bit_boundaries():
     # bit 255 of word 1 is compressed 511, i.e. tick 5110 at spacing 10.
     assert ticks_from_words({1: 1 << 255}, 10) == [5110]
+
+
+def test_detect_protocol_fee_schedule_finds_switch_block():
+    from src.snapshot import detect_protocol_fee_schedule
+
+    class FakeRpc:
+        def call(self, method, params):
+            block = int(params[1], 16)
+            packed = 0x00 if block < 43005493 else 0x44
+            words = [0, 0, 0, 0, 0, packed, 1]
+            return "0x" + "".join(_word(w) for w in words)
+
+    schedule = detect_protocol_fee_schedule(
+        FakeRpc(), "0xpool", 39138126, 67056126
+    )
+    assert schedule == ((39138126, 0, 0), (43005493, 4, 4))
+
+
+def test_detect_protocol_fee_schedule_constant():
+    from src.snapshot import detect_protocol_fee_schedule
+
+    class FakeRpc:
+        def call(self, method, params):
+            words = [0, 0, 0, 0, 0, 0x44, 1]
+            return "0x" + "".join(_word(w) for w in words)
+
+    assert detect_protocol_fee_schedule(FakeRpc(), "0xpool", 10, 20) == (
+        (10, 4, 4),
+    )

@@ -4,7 +4,8 @@
 loss, gas and rebalance cost — then comparing it with simply holding the tokens.**
 
 A year-long test on Base WETH/USDC 0.05%, with the pass/fail gate written down
-before the run, came out at **+4.21 pp over HODL and failed that gate**. The
+before the run, came out at **+0.85 pp over HODL and failed that gate** (corrected for the
+pool's mid-window protocol-fee switch; see Limitations). The
 engine behind it is general: any Uniswap v3 pool, any window, any range rule,
 reproducible from a commit.
 
@@ -20,6 +21,15 @@ program's spend to net return rather than to impermanent loss.
 Research repository, not a trading system. No wallet, no signing, no live
 component. Read-only public RPC.
 
+> **Available for hire — LP and incentive audits.** I rebuild a proposed or
+> existing Uniswap v3 position point-in-time and report fees, impermanent
+> loss, gas and rebalance cost separately, then net, then versus holding —
+> with the pass/fail gate agreed before the run. Fixed-price one-pool study
+> $250–500; incentive-program audit $1,500–3,000; monthly monitoring retainer
+> $500–1,500. Details and scope: [`docs/OFFERS.md`](docs/OFFERS.md).
+> Sample deliverable: [one-page PDF](docs/E00_onepager.pdf).
+> Contact: <!-- TODO(aram): add email / Telegram / X handle -->
+
 ---
 
 ## The result
@@ -31,26 +41,31 @@ cooldown, fees collected and **not** compounded. Window 2025-12-07 →
 
 | line | $5,000 | $50,000 |
 |---|---|---|
-| gross fee income | **+$1,053.16** | **+$10,445.24** |
+| LP-claimable fee income | **+$885.08** | see `e00.json` |
 | impermanent loss | **−$840.39** | **−$8,455.46** |
 | gas | −$0.04 | −$0.04 |
 | rebalance swap cost | −$2.19 | −$74.55 |
-| **excess over HODL** | **+$210.55 (+4.21 pp)** | **+$1,915.20 (+3.83 pp)** |
-| net LP | −22.25% | −22.63% |
+| **excess over HODL** | **+$42.46 (+0.85 pp)** | **+0.51 pp** |
 | HODL, 50/50 at entry | −26.46% | −26.46% |
+
+Corrected run 2026-12-23 with the protocol-fee schedule modelled
+(`((39138126, 0, 0), (43005493, 4, 4))`); it supersedes the originally
+published +4.21 pp, which credited LPs with gross fees after the protocol
+began taking 1/4. Full decomposition for both capitals is in the corrected
+`examples/e00/e00.json`.
 
 The decomposition identity is exact: `excess = fees − IL − gas − swap cost`, and
 `net LP = capital + HODL return + excess`. The identity is asserted in the tests.
 
-**Verdict: NO.** +4.21 pp is below the +5 pp floor, and the result is not
-durable. The five best days carry **165%** of the total excess — remove them and
-the year is a loss. The 90% block-bootstrap CI is **−9.6 to +16.2 pp**, which
-contains zero. Per four-month block: −0.10 / +3.98 / +0.33 pp.
+**Verdict: NO.** +0.85 pp is below the +5 pp floor, only 1 of 3 four-month
+blocks is positive, and concentration fails (top-5 share ≈100% of excess).
+At 1.5× costs excess is still +0.85 pp — costs are not what kills it; the
+gross effect is simply too small.
 
 What fails is not "LP is unprofitable" but the unconditional claim that an LP
 position beats holding the same tokens. The fee income is real (21% gross APR);
-it is offset by impermanent loss in a trending year, and what survives is a
-volatility-day effect too small and too concentrated to clear the bar.
+it is offset by impermanent loss in a trending year, and what survives is an
+effect too small and too concentrated to clear the bar.
 
 ## Where this sits
 
@@ -97,8 +112,9 @@ What this repository adds is different in kind, not in insight:
   (6,202,128,473,200,435,327).
 - **Fee accrual validated against reality.** The tick-walking model reproduces
   **12 of 12** real positions' on-chain `Collect` amounts within 0.5% on a
-  200k-block snapshot, after fixing a `zeroForOne` boundary bug that had
-  understated token0.
+  from-deployment snapshot, and **20 of 20** positions within 0.5% on the
+  last 30 days of the E00 window itself (`validate-window`, blocks
+  65,760,126 → 67,056,126, protocol-fee schedule `((65760126, 4, 4),)`).
 - **Complete data.** 10,584,910 `Swap` logs and 1,815,147 state events, 280
   contiguous parts each, no gaps.
 - **Measured gas**, not assumed: medians from real receipts (mint 588,641 ·
@@ -116,11 +132,11 @@ Fixed in [`docs/DECISIONS.md`](docs/DECISIONS.md) before any results were seen.
 
 | criterion | E00 |
 |---|---|
-| excess ≥ +10 pp | ✗ (+4.21) |
-| 2 of 3 blocks positive | ✓ (−0.10 / +3.98 / +0.33) |
-| drawdown ≤ HODL +5 pp | ✓ (−30.3% vs −31.7%) |
-| top-5 < 50% of excess | ✗ (165% on days; the episode metric degenerates at 2 rebalances) |
-| positive at 1.5× costs | ✓ (+4.21) |
+| excess ≥ +10 pp | ✗ (+0.85) |
+| 2 of 3 blocks positive | ✗ (1 of 3) |
+| drawdown ≤ HODL +5 pp | ✓ |
+| top-5 < 50% of excess | ✗ (≈100%) |
+| positive at 1.5× costs | ✓ (+0.85) |
 
 `pp` is a percentage point, not a relative change.
 
@@ -130,7 +146,7 @@ Requires Python ≥ 3.12 and [`uv`](https://docs.astral.sh/uv/).
 
 ```bash
 uv sync
-.venv/bin/python -m pytest        # 43 tests
+.venv/bin/python -m pytest        # 50 tests
 
 POOL=0xd0b53d9277642d899df5c87a3966a349a798f224
 
@@ -193,10 +209,15 @@ configuration on the same pool is simulation-only (about 3 minutes).
   priced into PnL.
 - Gas medians come from whole transactions and therefore include router overhead;
   this overstates our cost slightly, which is the conservative direction.
-- The 12/12 `Collect` validation runs on a **from-deployment** snapshot, not on the
-  E00 window. An in-window replay is implemented (`validate-window`) but currently
-  reproduces only 1 of 20 positions, with a systematic 4/3 factor that is not yet
-  explained; it is documented in `docs/DECISIONS.md` and **is not claimed**.
+- **Protocol fee, corrected.** The pool's Uniswap v3 protocol fee
+  (`slot0.feeProtocol = 0x44`, 1/4 of swap fees per side) switched on at
+  block 43,005,493 (2026-03-06), inside the E00 window. The originally
+  published run did not subtract it and overstated excess as +4.21 pp; the
+  in-window validation failure it caused (computed fees a systematic 4/3×
+  claimed, 1 of 20) is how it was caught. The schedule is now modelled end
+  to end, in-window validation passes **20/20 within 0.5%**, and the
+  corrected excess is **+0.85 pp** ($5k) / **+0.51 pp** ($50k) — verdict NO,
+  strengthened. See `docs/DECISIONS.md`.
 - Historical logs for the full window were fetched with an Alchemy pay-as-you-go
   key (one-off, cents) after free endpoints proved rate- or range-limited. This
   is the only departure from the free-data rule, and it is recorded.

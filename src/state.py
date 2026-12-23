@@ -19,6 +19,26 @@ from typing import Iterable
 
 from .pools import PoolMeta
 
+# A protocol-fee schedule: sorted (from_block, feeProtocol0, feeProtocol1)
+# entries. Denominators are Uniswap v3 `slot0.feeProtocol` nibbles: 0 = off,
+# otherwise the protocol takes 1/denominator of swap fees on that side. The
+# schedule can switch mid-window (E00 pool: 0x00 -> 0x44 at block 43,005,493),
+# so a single window-level value is not enough; see docs/DECISIONS.md
+# 2026-12-23.
+ProtocolFeeSchedule = tuple[tuple[int, int, int], ...]
+
+
+def protocol_fee_denominator(
+    schedule: ProtocolFeeSchedule, block: int, zero_for_one: bool
+) -> int:
+    """Denominator in force at `block` for the input-token side (0 = off)."""
+    denominator = 0
+    for from_block, denom0, denom1 in schedule:
+        if block < from_block:
+            break
+        denominator = denom0 if zero_for_one else denom1
+    return denominator
+
 
 class Fenwick:
     """Prefix sums over a fixed set of tick coordinates."""
@@ -184,6 +204,7 @@ def walk_swap_fees(
     decimal_in: int,
     include_position: bool = False,
     boundaries: list[int] | None = None,
+    protocol_fee_denominator: int = 0,
 ) -> float:
     """Fee (human units of the input token) earned by one position in one swap.
 
@@ -270,6 +291,12 @@ def walk_swap_fees(
     if total_net <= 0:
         return 0.0
     fee_total = float(gross_in) - total_net
+    if protocol_fee_denominator:
+        # Uniswap v3 protocol fee: 1/denominator of swap fees goes to the
+        # protocol, not to LPs (slot0.feeProtocol; 0 = off). Omitting this
+        # overstates LP fees by denominator/(denominator-1) — the 4/3 factor
+        # found in docs/DECISIONS.md (2026-12-23).
+        fee_total *= 1.0 - 1.0 / protocol_fee_denominator
     if fee_total <= 0:
         return 0.0
     if fee_total > gross_in:
@@ -298,6 +325,7 @@ def accrue_position_exact(
     meta: PoolMeta,
     include_position: bool = False,
     seed: Iterable[tuple[int, int]] = (),
+    protocol_fee_schedule: ProtocolFeeSchedule = (),
 ) -> tuple[float, float]:
     """Fees (human units) earned between two event keys, tick-walked.
 
@@ -343,6 +371,9 @@ def accrue_position_exact(
                 zero_for_one,
                 meta.decimals0 if zero_for_one else meta.decimals1,
                 include_position=include_position,
+                protocol_fee_denominator=protocol_fee_denominator(
+                    protocol_fee_schedule, int(row["block_number"]), zero_for_one
+                ),
             )
             if zero_for_one:
                 fee0 += fee
@@ -445,6 +476,7 @@ def validate_tokens(
     tolerance: float = 0.005,
     seed: Iterable[tuple[int, int]] = (),
     require_closed: bool = False,
+    protocol_fee_schedule: ProtocolFeeSchedule = (),
 ) -> list[dict]:
     """Validate real positions per NFPM `tokenId`.
 
@@ -502,7 +534,8 @@ def validate_tokens(
             here = _key(row)
             if event_type == "IncreaseLiquidity":
                 fee0, fee1 = accrue_position_exact(
-                    pool_events, lower, upper, liquidity, cursor, here, meta, seed=seed
+                    pool_events, lower, upper, liquidity, cursor, here, meta, seed=seed,
+                    protocol_fee_schedule=protocol_fee_schedule,
                 )
                 accrued0 += fee0
                 accrued1 += fee1
@@ -510,7 +543,8 @@ def validate_tokens(
                 cursor = here
             elif event_type == "DecreaseLiquidity":
                 fee0, fee1 = accrue_position_exact(
-                    pool_events, lower, upper, liquidity, cursor, here, meta, seed=seed
+                    pool_events, lower, upper, liquidity, cursor, here, meta, seed=seed,
+                    protocol_fee_schedule=protocol_fee_schedule,
                 )
                 accrued0 += fee0
                 accrued1 += fee1
@@ -520,7 +554,8 @@ def validate_tokens(
                 cursor = here
             elif event_type == "Collect":
                 fee0, fee1 = accrue_position_exact(
-                    pool_events, lower, upper, liquidity, cursor, here, meta, seed=seed
+                    pool_events, lower, upper, liquidity, cursor, here, meta, seed=seed,
+                    protocol_fee_schedule=protocol_fee_schedule,
                 )
                 accrued0 += fee0
                 accrued1 += fee1
@@ -568,6 +603,7 @@ def validate_positions(
     meta: PoolMeta,
     max_positions: int = 10,
     tolerance: float = 0.005,
+    protocol_fee_schedule: ProtocolFeeSchedule = (),
 ) -> list[dict]:
     """Replay real LP positions and compare accrued fees with `Collect`.
 
@@ -605,7 +641,8 @@ def validate_positions(
             here = _key(row)
             if event_type in ("Mint", "Burn"):
                 fee0, fee1 = accrue_position_exact(
-                    events, lower, upper, liquidity, cursor, here, meta
+                    events, lower, upper, liquidity, cursor, here, meta,
+                    protocol_fee_schedule=protocol_fee_schedule,
                 )
                 accrued0 += fee0
                 accrued1 += fee1
@@ -617,7 +654,8 @@ def validate_positions(
                 cursor = here
             elif event_type == "Collect":
                 fee0, fee1 = accrue_position_exact(
-                    events, lower, upper, liquidity, cursor, here, meta
+                    events, lower, upper, liquidity, cursor, here, meta,
+                    protocol_fee_schedule=protocol_fee_schedule,
                 )
                 accrued0 += fee0
                 accrued1 += fee1

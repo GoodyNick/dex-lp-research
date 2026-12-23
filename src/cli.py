@@ -279,6 +279,7 @@ def cmd_snapshot(args) -> None:
                 "liquidity_from_ticks": str(snapshot.active_from_ticks()),
                 "liquidity_matches": snapshot.active_from_ticks()
                 == snapshot.liquidity,
+                "fee_protocol": [snapshot.fee_protocol0, snapshot.fee_protocol1],
                 "initialized_ticks": len(snapshot.ticks),
                 "written": [str(meta_path), str(ticks_path)],
             },
@@ -441,6 +442,12 @@ def cmd_validate_window(args) -> None:
         snapshot = load_snapshot(args.data, args.chain, args.pool, args.snapshot_block)
         seed = snapshot_seed(snapshot)
         print(f"seeded with {len(seed)} ticks at block {args.snapshot_block:,}", flush=True)
+    from .snapshot import detect_protocol_fee_schedule
+
+    schedule = detect_protocol_fee_schedule(
+        rpc, args.pool, args.from_block, args.to_block
+    )
+    print(f"protocol fee schedule: {schedule}", flush=True)
     results = validate_window(
         pool_events,
         nfpm_events,
@@ -448,10 +455,12 @@ def cmd_validate_window(args) -> None:
         max_positions=args.max_positions,
         tolerance=args.tolerance,
         seed=seed,
+        protocol_fee_schedule=schedule,
     )
     payload = {
         "from_block": args.from_block,
         "to_block": args.to_block,
+        "protocol_fee_schedule": [list(entry) for entry in schedule],
         "positions": len(results),
         "within_tolerance": sum(1 for item in results if item["ok"]),
         "tolerance": args.tolerance,

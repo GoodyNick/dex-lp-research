@@ -70,6 +70,7 @@ def _fetch_chunk(
         try:
             response = _session().post(url, json=body, timeout=90)
             if response.status_code == 429:
+                last = RuntimeError("HTTP 429 rate limit")
                 time.sleep(int(response.headers.get("Retry-After", 5)))
                 continue
             if response.status_code == 200:

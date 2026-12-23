@@ -1,6 +1,8 @@
 from pathlib import Path
 
-from src.pipeline import Request, _configs, parts
+from src import pipeline
+from src.daily import DailySeries
+from src.pipeline import Request, _configs, ensure_coords, ensure_daily, parts
 from src.rpc import Rpc
 
 
@@ -44,3 +46,22 @@ def test_parts_sorted_by_block(tmp_path):
         "part_100_200.parquet",
         "part_300_400.parquet",
     ]
+
+
+def test_ensure_daily_creates_missing_out_dir(tmp_path, monkeypatch):
+    monkeypatch.setattr(pipeline, "pre_window_closes", lambda *a, **k: [])
+    monkeypatch.setattr(pipeline, "window_daily_closes", lambda *a, **k: [])
+    monkeypatch.setattr(
+        pipeline, "build_daily_series", lambda *a, **k: DailySeries([1], [2.0])
+    )
+    out = tmp_path / "fresh" / "run"
+    daily = ensure_daily(None, "0xpool", None, {"number": 1, "timestamp": 0}, out, [], 30)
+    assert daily.days == [1]
+    assert (out / "daily.json").exists()
+
+
+def test_ensure_coords_creates_missing_out_dir(tmp_path, monkeypatch):
+    monkeypatch.setattr(pipeline, "collect_coords", lambda parts: {10, -10})
+    out = tmp_path / "fresh" / "run"
+    assert ensure_coords(out, []) == {10, -10}
+    assert (out / "coords.json").exists()
