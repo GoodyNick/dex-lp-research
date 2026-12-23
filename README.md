@@ -20,6 +20,15 @@ program's spend to net return rather than to impermanent loss.
 Research repository, not a trading system. No wallet, no signing, no live
 component. Read-only public RPC.
 
+> **Available for hire — LP and incentive audits.** I rebuild a proposed or
+> existing Uniswap v3 position point-in-time and report fees, impermanent
+> loss, gas and rebalance cost separately, then net, then versus holding —
+> with the pass/fail gate agreed before the run. Fixed-price one-pool study
+> $250–500; incentive-program audit $1,500–3,000; monthly monitoring retainer
+> $500–1,500. Details and scope: [`docs/OFFERS.md`](docs/OFFERS.md).
+> Sample deliverable: [one-page PDF](docs/E00_onepager.pdf).
+> Contact: <!-- TODO(aram): add email / Telegram / X handle -->
+
 ---
 
 ## The result
@@ -194,9 +203,18 @@ configuration on the same pool is simulation-only (about 3 minutes).
 - Gas medians come from whole transactions and therefore include router overhead;
   this overstates our cost slightly, which is the conservative direction.
 - The 12/12 `Collect` validation runs on a **from-deployment** snapshot, not on the
-  E00 window. An in-window replay is implemented (`validate-window`) but currently
-  reproduces only 1 of 20 positions, with a systematic 4/3 factor that is not yet
-  explained; it is documented in `docs/DECISIONS.md` and **is not claimed**.
+  E00 window. The in-window replay (`validate-window`) reproduces only 1 of 20
+  positions, with computed fees a systematic **4/3×** claimed. Cause identified
+  2026-12-23: the pool's Uniswap v3 **protocol fee** (`slot0.feeProtocol = 0x44`,
+  i.e. 1/4 of swap fees on each side) switched on at block 43,005,493
+  (2026-03-06), inside the E00 window, and the fee model did not subtract it.
+  LP-claimable fees after that block are therefore 3/4 of the modelled figure —
+  exactly the observed ratio. Impact bound: if all E00 fee income had accrued
+  after the switch, excess over HODL would be −1.05 pp instead of +4.21 pp, so
+  the true figure lies in **[−1.05, +4.21] pp** and the **NO verdict stands,
+  strengthened**. E00 must be re-run with the protocol-fee schedule modelled
+  before any fee figure from this window is quoted to a client; see
+  `docs/DECISIONS.md`.
 - Historical logs for the full window were fetched with an Alchemy pay-as-you-go
   key (one-off, cents) after free endpoints proved rate- or range-limited. This
   is the only departure from the free-data rule, and it is recorded.
