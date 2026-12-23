@@ -28,7 +28,7 @@ component. Read-only public RPC.
 > $250–500; incentive-program audit $1,500–3,000; monthly monitoring retainer
 > $500–1,500. Details and scope: [`docs/OFFERS.md`](docs/OFFERS.md).
 > Sample deliverable: [one-page PDF](docs/E00_onepager.pdf).
-> Contact: <!-- TODO(aram): add email / Telegram / X handle -->
+> Contact: [Telegram](https://t.me/GoodyNick) · [Email](mailto:a.goodarzinick@gmail.com)
 
 ---
 
