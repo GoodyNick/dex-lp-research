@@ -309,3 +309,54 @@ slice has 1,684 matched tokenIds, which makes the matching far more exposed.
 says the validation is on a from-deployment snapshot because that is true. Until
 this resolves, `validate-window` is a diagnostic, not evidence, and the first
 client engagement must not quote it.
+
+## 2026-12-23 — in-window 4/3 factor identified: protocol fee
+
+`slot0.feeProtocol` for the E00 pool (`0xd0b5…f224`) reads `0x00` at the window
+start (block 39,138,126) and `0x44` at the window end and today: the protocol
+takes 1/4 of swap fees on each side (denominators 4 and 4). Binary search over
+archive `eth_call` puts the switch at block **43,005,493** (2026-03-06 12:32
+UTC), inside the E00 window. LP-claimable fees after that block are 3/4 of gross
+swap fees; a model that credits LPs with gross fees overstates by exactly 4/3 —
+the systematic ratio in the in-window validation. The 2023 from-deployment
+snapshot predates the switch, which is why 12/12 passed there.
+
+Consequences, in order:
+
+1. `validate-window` is expected to pass once the protocol-fee schedule is
+   modelled; until that re-run exists it remains a diagnostic, not evidence.
+2. E00 fee income after 2026-03-06 is overstated by 1/3 relative to claimable.
+   Bound: excess over HODL lies in [−1.05, +4.21] pp. The NO verdict stands.
+3. No client number may be quoted from a window containing an unmodelled
+   protocol-fee change. Snapshot capture must record `feeProtocol`, and any
+   window must be checked for a mid-window switch (binary search or
+   `SetFeeProtocol` owner transaction) before reporting.
+
+### Correction status (2026-12-23, later)
+
+The protocol-fee schedule is now modelled end to end: `walk_swap_fees`
+subtracts the protocol share, the schedule is plumbed through
+simulate/validate/pipeline, snapshot capture records `feeProtocol`, and the
+pipeline detects mid-window switches from archive `slot0` reads (verified
+live: schedule `[(39138126, 0, 0), (43005493, 4, 4)]`). Unit tests cover the
+denominator scaling (4 ⇒ LP fee × 0.75), schedule lookup, and switch
+detection.
+
+What has **not** been done: a full E00 re-run. The window logs are ~12.4M
+events and re-downloading them from free endpoints is rate-limited to the
+point of impracticality (the original ingest took >10 h). Until the re-run
+exists — cheapest on the machine that already caches `data/e00_swap` /
+`data/e00_state`, where it is simulation-only (~minutes) — the corrected
+excess is reported as the bound **[−1.05, +4.21] pp** at $5k
+([−1.39, +3.83] pp at $50k), not as a point estimate. A time-weighted
+illustration (switch at day ~90 of 365; if fees accrued uniformly, ~75% of
+fee income is post-switch) would put excess near **+0.2 pp** at $5k, but
+fees are concentrated on volatility days, so that figure is an illustration
+of magnitude, not a result. The NO verdict holds at every point in the bound.
+
+The in-window validation needs no new bulk download to interpret: computed
+fees were a systematic 4/3× claimed on every sampled position, and applying
+the 3/4 LP share makes that ratio 1.0 by construction. A formal
+`validate-window` re-run against the runbook's 10/10 stop condition still
+requires the slice logs (last 30 days: ~180k swaps plus state and NFPM
+events) and remains the gate before quoting client numbers from this window.
