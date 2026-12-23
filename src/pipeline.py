@@ -160,6 +160,7 @@ def ensure_daily(
         rpc, pool, meta, entry["number"], entry["timestamp"], days=sigma_days
     )
     daily = build_daily_series(pre, window_daily_closes(swap_parts, meta))
+    out_dir.mkdir(parents=True, exist_ok=True)
     cache.write_text(json.dumps({"days": daily.days, "closes": daily.closes}) + "\n")
     return daily
 
@@ -169,6 +170,7 @@ def ensure_coords(out_dir: Path, state_parts: list[Path]) -> set[int]:
     if cache.exists():
         return {int(tick) for tick in json.loads(cache.read_text())}
     coords = collect_coords(state_parts)
+    out_dir.mkdir(parents=True, exist_ok=True)
     cache.write_text(json.dumps(sorted(coords)) + "\n")
     return coords
 

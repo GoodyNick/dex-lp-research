@@ -360,3 +360,23 @@ the 3/4 LP share makes that ratio 1.0 by construction. A formal
 `validate-window` re-run against the runbook's 10/10 stop condition still
 requires the slice logs (last 30 days: ~180k swaps plus state and NFPM
 events) and remains the gate before quoting client numbers from this window.
+
+### Correction resolved (2026-12-23)
+
+Both re-runs were executed on the machine caching the window logs:
+
+- `validate-window`, blocks 65,760,126 → 67,056,126, schedule
+  `((65760126, 4, 4),)`: **20/20 tokenIds within 0.5%**. The runbook's
+  10/10 stop condition passes; in-window validation is evidence again and
+  client numbers from this window are unblocked.
+- Corrected E00, schedule `((39138126, 0, 0), (43005493, 4, 4))`: excess
+  **+0.85 pp** at $5k (0.8491), **+0.51 pp** at $50k, **+0.85 pp** at
+  1.5× costs, 1 of 3 blocks positive, concentration ≈1.000 (fails),
+  drawdown criterion passes. **Verdict NO**, inside the published bound
+  [−1.05, +4.21] pp and well below the +5 pp floor.
+
+The bound and the time-weighted illustration above are retired in favour of
+the point estimate. Remaining housekeeping: copy the corrected artefacts
+into `examples/e00/`, regenerate `docs/E00_onepager.pdf` and the chart from
+them, and keep the correction visible in the README — it is a credibility
+asset, not an embarrassment.

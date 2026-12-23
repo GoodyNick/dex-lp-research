@@ -1,7 +1,9 @@
 # Status
 
-**Last updated:** 2026-12-22
-**Phase:** E00 complete — verdict **NO** (+4.21 pp, below the +5 pp floor). Phase A
+**Last updated:** 2026-12-23
+**Phase:** E00 complete, corrected — verdict **NO** (+0.85 pp at $5k, +0.51 pp
+at $50k, below the +5 pp floor; protocol-fee schedule modelled, in-window
+validation 20/20). Phase A
 accepted. The engine is parameterised: `report` runs the same pipeline on any
 Uniswap v3 pool and renders the PDF.
 
@@ -88,7 +90,20 @@ cap but keeps a 10,000-block max range. Best measured config: `--chunk 1000
 oscillated 200–1,200 blocks/s. `ingest-parallel` is resumable: atomic parts and
 `progress.json`, gap-free resume at any chunk size, 3 group retries.
 
-## E00 result (2026-12-22) — verdict **NO**
+## E00 corrected result (2026-12-23) — verdict **NO**
+
+Re-run with the protocol-fee schedule `((39138126, 0, 0), (43005493, 4, 4))`
+modelled: excess **+0.85 pp** at $5k (0.8491), **+0.51 pp** at $50k, 1 of 3
+blocks positive, concentration ≈100% (fails), +0.85 pp at 1.5× costs,
+drawdown criterion passes. `validate-window` on the last 30 days
+(65,760,126 → 67,056,126, schedule `((65760126, 4, 4),)`) reproduces
+**20/20** positions within 0.5% — the runbook stop condition passes and
+client numbers from this window are unblocked. The 2026-12-22 figures below
+(+4.21 pp) are superseded; they credited LPs with gross fees after the
+protocol began taking 1/4. Artefacts: copy `data/e00_run_corrected/`
+`e00.json` + equity CSVs into `examples/e00/` and regenerate the one-pager.
+
+## E00 original result (2026-12-22, superseded) — verdict **NO**
 
 Pre-registered baseline: 0.05% pool, ±2σ trailing-30d, boundary rebalance + 24 h
 cooldown, fees uncompounded. Window 39,138,126 → 67,056,126 (365.5 days).
