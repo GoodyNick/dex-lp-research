@@ -16,7 +16,7 @@ import pandas as pd
 
 from .ingest import _to_int
 from .pools import PoolMeta
-from .state import validate_tokens
+from .state import ProtocolFeeSchedule, validate_tokens
 
 
 def _part_range(path: Path) -> tuple[int, int]:
@@ -102,6 +102,7 @@ def validate_window(
     max_positions: int = 20,
     tolerance: float = 0.005,
     seed: list[tuple[int, int]] | None = None,
+    protocol_fee_schedule: ProtocolFeeSchedule = (),
 ) -> list[dict]:
     return validate_tokens(
         pool_events,
@@ -111,4 +112,5 @@ def validate_window(
         tolerance=tolerance,
         seed=seed or (),
         require_closed=bool(seed),
+        protocol_fee_schedule=protocol_fee_schedule,
     )

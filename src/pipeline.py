@@ -29,7 +29,14 @@ from .pools import PoolMeta, get_pool_meta
 from .report import break_even_capital, gate_verdict, summarise
 from .rpc import Rpc
 from .simulate import GasModel, SimConfig, collect_coords, simulate
-from .snapshot import Snapshot, capture_snapshot, load_snapshot, save_snapshot
+from .snapshot import (
+    Snapshot,
+    capture_snapshot,
+    detect_protocol_fee_schedule,
+    load_snapshot,
+    save_snapshot,
+)
+from .state import ProtocolFeeSchedule
 
 
 @dataclass
@@ -51,6 +58,9 @@ class Request:
     progress: bool = True
     swap_dir: Path | None = None
     state_dir: Path | None = None
+    # None = detect from archive slot0 at prepare time (the safe default:
+    # a mid-window protocol-fee switch must never go unmodelled).
+    protocol_fee_schedule: ProtocolFeeSchedule | None = None
 
     @property
     def swap_root(self) -> Path:
@@ -81,6 +91,7 @@ class Context:
     gas: GasModel
     entry: dict
     end: dict
+    protocol_fee_schedule: ProtocolFeeSchedule = ()
 
 
 def parts(root: Path) -> list[Path]:
@@ -211,6 +222,13 @@ def prepare(request: Request) -> Context:
     )
     coords = ensure_coords(request.out_dir, state_parts)
     gas = ensure_gas(rpc, request.chain, request.data_root, swap_parts, state_parts)
+    schedule = request.protocol_fee_schedule
+    if schedule is None:
+        schedule = detect_protocol_fee_schedule(
+            rpc, request.pool, request.from_block, request.to_block
+        )
+        if request.progress:
+            print(f"protocol fee schedule: {schedule}", flush=True)
     return Context(
         meta=meta,
         snapshot=snapshot,
@@ -221,6 +239,7 @@ def prepare(request: Request) -> Context:
         gas=gas,
         entry=entry,
         end=end,
+        protocol_fee_schedule=schedule,
     )
 
 
@@ -244,6 +263,7 @@ def run(request: Request, context: Context) -> dict:
             cooldown_seconds=int(request.cooldown_hours * 3600),
             slippage_bps=request.slippage_bps,
             stress=stress,
+            protocol_fee_schedule=context.protocol_fee_schedule,
         )
         if request.progress:
             print(f"running capital={capital:,.0f} stress={stress} ...", flush=True)
@@ -301,6 +321,9 @@ def run(request: Request, context: Context) -> dict:
             "entry_timestamp": context.entry["timestamp"],
             "end_timestamp": context.end["timestamp"],
             "entry_price": context.daily.price_at(context.entry["timestamp"]),
+            "protocol_fee_schedule": [
+                list(entry) for entry in context.protocol_fee_schedule
+            ],
         },
         "results": [summary.__dict__ for _, _, summary in runs],
         "gate": gate,

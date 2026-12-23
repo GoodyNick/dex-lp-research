@@ -51,6 +51,8 @@ class Snapshot:
     liquidity: int
     words: dict[int, int]
     ticks: list[TickInfo]
+    fee_protocol0: int = 0
+    fee_protocol1: int = 0
 
     def active_from_ticks(self) -> int:
         """Liquidity implied by the tick deltas at `self.tick`."""
@@ -96,6 +98,52 @@ def word_range(tick_spacing: int) -> range:
 def fetch_slot0(rpc: Rpc, pool: str, block: int) -> tuple[int, int]:
     result = rpc.call("eth_call", _call_at(pool, SELECTOR_SLOT0, block)[1])
     return _uint(result, 0), _int(result, 1)
+
+
+def fetch_fee_protocol(rpc: Rpc, pool: str, block: int) -> tuple[int, int]:
+    """(feeProtocol0, feeProtocol1) denominators from slot0 word 5.
+
+    0 = protocol fee off; otherwise the protocol takes 1/denominator of swap
+    fees on that side. Must be recorded at window start AND end: it can switch
+    mid-window (E00 pool: 0x00 -> 0x44 at block 43,005,493).
+    """
+    result = rpc.call("eth_call", _call_at(pool, SELECTOR_SLOT0, block)[1])
+    packed = _uint(result, 5)
+    return packed & 0x0F, packed >> 4
+
+
+def detect_protocol_fee_schedule(
+    rpc: Rpc, pool: str, from_block: int, to_block: int
+) -> tuple[tuple[int, int, int], ...]:
+    """Protocol-fee schedule over a window, from archive `slot0` reads.
+
+    Reads `feeProtocol` at both ends; if they differ, binary-searches each
+    switch block (recursively, so multiple switches are found). A switch that
+    toggles on and back off to the same value inside the window would be
+    missed by endpoint comparison — check `SetFeeProtocol` logs if that is a
+    concern for a given pool. Requires an archive RPC.
+    """
+    start = fetch_fee_protocol(rpc, pool, from_block)
+    end = fetch_fee_protocol(rpc, pool, to_block)
+    schedule: list[tuple[int, int, int]] = [(from_block, start[0], start[1])]
+
+    def search(lo: int, lo_value: tuple[int, int], hi: int, hi_value: tuple[int, int]):
+        # Invariant: feeProtocol(lo) == lo_value, feeProtocol(hi) == hi_value,
+        # lo_value != hi_value. Find the first block carrying a new value.
+        while hi - lo > 1:
+            mid = (lo + hi) // 2
+            value = fetch_fee_protocol(rpc, pool, mid)
+            if value == lo_value:
+                lo = mid
+            else:
+                hi, hi_value = mid, value
+        schedule.append((hi, hi_value[0], hi_value[1]))
+        if hi_value != end:
+            search(hi, hi_value, to_block, end)
+
+    if start != end:
+        search(from_block, start, to_block, end)
+    return tuple(schedule)
 
 
 def fetch_liquidity(rpc: Rpc, pool: str, block: int) -> int:
@@ -166,6 +214,7 @@ def capture_snapshot(
     batch: int = BATCH,
 ) -> Snapshot:
     sqrt_price_x96, tick = fetch_slot0(rpc, pool, block)
+    fee_protocol0, fee_protocol1 = fetch_fee_protocol(rpc, pool, block)
     liquidity = fetch_liquidity(rpc, pool, block)
     words = scan_bitmap(rpc, pool, block, word_range(tick_spacing), batch=batch)
     ticks = fetch_ticks(
@@ -181,6 +230,8 @@ def capture_snapshot(
         liquidity=liquidity,
         words=words,
         ticks=ticks,
+        fee_protocol0=fee_protocol0,
+        fee_protocol1=fee_protocol1,
     )
 
 
@@ -219,6 +270,8 @@ def save_snapshot(snapshot: Snapshot, root: str = "data") -> tuple[Path, Path]:
         "sqrt_price_x96": str(snapshot.sqrt_price_x96),
         "tick": snapshot.tick,
         "liquidity": str(snapshot.liquidity),
+        "fee_protocol0": snapshot.fee_protocol0,
+        "fee_protocol1": snapshot.fee_protocol1,
         "initialized_ticks": len(snapshot.ticks),
         "nonzero_bitmap_words": sum(1 for value in snapshot.words.values() if value),
         "liquidity_from_ticks": str(snapshot.active_from_ticks()),
@@ -254,4 +307,6 @@ def load_snapshot(root: str, chain: str, pool: str, block: int) -> Snapshot:
         liquidity=int(doc["liquidity"]),
         words={},
         ticks=ticks,
+        fee_protocol0=int(doc.get("fee_protocol0", 0)),
+        fee_protocol1=int(doc.get("fee_protocol1", 0)),
     )

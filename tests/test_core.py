@@ -455,3 +455,47 @@ def test_validate_positions_burn_principal_is_not_fee():
     assert claim["claimed0"] > 0
     assert claim["claimed1"] == 0
     assert results[0]["ok"] is True
+
+
+def test_walk_swap_protocol_fee_denominator_scales_fee():
+    # Denominator 4 = protocol takes 1/4 of swap fees; LP fee is 3/4 of gross.
+    # Omitting it overstates by exactly 4/3 (docs/DECISIONS.md 2026-12-23).
+    state = _state_with_position()
+    pre, post = tick_to_sqrt(0), tick_to_sqrt(-1)
+    net = _net_zero_for_one(L, pre, post)
+    gross = int(net / (1 - FEE))
+    full = walk_swap_fees(pre, post, 0, state, -10, 10, L, gross, True, 0)
+    netted = walk_swap_fees(
+        pre, post, 0, state, -10, 10, L, gross, True, 0,
+        protocol_fee_denominator=4,
+    )
+    assert abs(netted - 0.75 * full) / full < 1e-12
+
+
+def test_protocol_fee_schedule_lookup_by_block_and_side():
+    from src.state import protocol_fee_denominator
+
+    schedule = ((100, 0, 0), (200, 4, 5))
+    assert protocol_fee_denominator(schedule, 99, True) == 0
+    assert protocol_fee_denominator(schedule, 100, True) == 0
+    assert protocol_fee_denominator(schedule, 199, False) == 0
+    assert protocol_fee_denominator(schedule, 200, True) == 4
+    assert protocol_fee_denominator(schedule, 10_000, False) == 5
+    assert protocol_fee_denominator((), 10_000, True) == 0
+
+
+def test_validate_positions_with_protocol_fee_schedule():
+    # Same lifecycle, but the Collect claim is the LP share after a 1/4
+    # protocol fee switched on before the swap (block 3).
+    events = _exact_lifecycle()
+    claim = events[-1]["amount0"]
+    events[-1]["amount0"] = int(round(claim * 0.75))
+    schedule = ((0, 0, 0), (3, 4, 4))
+    results = validate_positions(
+        events, [], _meta(), protocol_fee_schedule=schedule
+    )
+    assert len(results) == 1
+    assert results[0]["ok"] is True
+    # And without the schedule the same claim must fail (the 4/3 signature).
+    results = validate_positions(events, [], _meta())
+    assert results[0]["ok"] is False

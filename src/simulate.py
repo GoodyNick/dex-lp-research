@@ -28,7 +28,7 @@ from .position import (
 )
 from .pools import PoolMeta
 from .snapshot import Snapshot, TickInfo
-from .state import Fenwick, walk_swap_fees
+from .state import Fenwick, ProtocolFeeSchedule, protocol_fee_denominator, walk_swap_fees
 
 APPROVE_GAS = 46_000
 SWAP_EVENT = "Swap"
@@ -147,6 +147,7 @@ class SimConfig:
     cooldown_seconds: int = 86_400
     slippage_bps: float = 0.0
     stress: float = 1.0
+    protocol_fee_schedule: ProtocolFeeSchedule = ()
 
 
 @dataclass
@@ -399,6 +400,9 @@ def simulate(
                             meta.decimals0 if zero_for_one else meta.decimals1,
                             include_position=True,
                             boundaries=book.coords,
+                            protocol_fee_denominator=protocol_fee_denominator(
+                                config.protocol_fee_schedule, block, zero_for_one
+                            ),
                         )
                         fees += fee_token * (price if zero_for_one else 1.0)
 
@@ -450,6 +454,9 @@ def simulate(
             "cooldown_seconds": config.cooldown_seconds,
             "slippage_bps": config.slippage_bps,
             "stress": config.stress,
+            "protocol_fee_schedule": [
+                list(entry) for entry in config.protocol_fee_schedule
+            ],
             "entry_price": entry_price,
             "entry_sigma_daily": daily.sigma_at(entry_timestamp),
             "range_sigma": sigma,
