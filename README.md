@@ -88,8 +88,9 @@ What this repository adds is different in kind, not in insight:
    criteria, and the verdict is reported against them even when the margin is
    one percentage point.
 3. **Arithmetic checked against the chain.** Fee accrual reproduces 12 of 12 real
-   positions' on-chain `Collect` amounts within 0.5%; the entry tick state is
-   read from archive `eth_call` and satisfies an exact liquidity identity.
+   positions' on-chain `Collect` amounts within 0.5% from deployment and 20 of 20
+   in-window; the entry tick state is read from archive `eth_call` and satisfies
+   an exact liquidity identity.
 4. **Reproducibility per pool.** One command takes a pool address and a window to
    a decomposition and a PDF, from a pinned commit. That is what an audit of
    somebody else's claim requires, and what a live dashboard cannot provide.
