@@ -100,8 +100,9 @@ One paragraph, no adjectives:
 > on-chain state at the time it was opened, accrue fees by walking each swap
 > across the tick boundaries, and report fees, impermanent loss, gas and rebalance
 > cost separately — then net, then against holding the same tokens. On the
-> deepest Base WETH/USDC pool over the last year that came out at +4.2 pp, below
-> the bar I pre-registered. I will run the same on your pool for $250.
+> deepest Base WETH/USDC pool over the last year that came out at +0.85 pp
+> (after our own `Collect` check caught the mid-window protocol-fee switch),
+> below the bar I pre-registered. I will run the same on your pool for $250.
 
 ## Ground rules
 
